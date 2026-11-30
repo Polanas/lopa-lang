@@ -1,6 +1,6 @@
 ---
 source: lopa-core/src/parsing/parser.rs
-expression: "parse(\"struct MyStruct {\n                    foo: Foo;\n                    bar: Bar;\n                    fn test(self) -> FooBar {\n                        self.foo + self.bar\n                    }\n                }\n                \",\n|p| p.struct_item())"
+expression: "parse(\"struct MyStruct {\n                    foo: Foo;\n                    bar: Bar;\n                    fn test(self) -> FooBar {\n                        self.foo + self.bar\n                    }\n                }\n                \",\n|p| p.struct_item(0))"
 ---
 STRUCT_ITEM: 0..207 
   STRUCT_KW: 0..6 "struct"

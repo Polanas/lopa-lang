@@ -1,4 +1,4 @@
-use std::{fmt::Debug, marker::PhantomData};
+use std::{fmt::Debug, marker::PhantomData, process::Output};
 
 use hashbrown::HashMap;
 use itertools::Itertools;
@@ -107,13 +107,6 @@ pub struct AstIdMap {
     node_to_ast: HashMap<parsing::NodeId, ErasedAstId>,
 }
 
-impl std::ops::Index<parsing::NodeId> for AstIdMap {
-    type Output = ErasedAstId;
-    fn index(&self, index: parsing::NodeId) -> &Self::Output {
-        self.node_to_ast.get(&index).unwrap()
-    }
-}
-
 impl AstIdMap {
     pub fn new() -> Self {
         Self {
@@ -122,6 +115,10 @@ impl AstIdMap {
                 .collect_vec(),
             node_to_ast: HashMap::new(),
         }
+    }
+
+    pub fn get(&self, index: parsing::NodeId) -> Option<ErasedAstId> {
+        self.node_to_ast.get(&index).copied()
     }
 
     pub fn insert<'a, A: AstIdItem<'a>>(&mut self, item: A) -> A::Output {

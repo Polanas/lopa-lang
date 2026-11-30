@@ -8,14 +8,6 @@ pub enum LitKind {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, salsa::SalsaValue)]
-pub enum TypeLitKind {
-    Float,
-    Int,
-    String,
-    Bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, salsa::SalsaValue)]
 pub enum ItemKind {
     Function,
     Mod,
@@ -268,7 +260,6 @@ pub enum PathSegmentIdent<'a> {
     Root,
     Super,
     Slf,      // self::blabla
-    SelfType, // Self::blabla
     Symbol(&'a str),
 }
 

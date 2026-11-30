@@ -112,6 +112,7 @@ macro_rules! T {
     [use] => { $crate::parsing::lexer::Syntax::USE_KW};
     [false] => { $crate::parsing::lexer::Syntax::FALSE_KW};
     [super] => { super::lexer::Syntax::SUPER_KW};
+    [pub] => { super::lexer::Syntax::PUB_KW};
     [and] => { $crate::parsing::lexer::Syntax::AND_KW};
     [as] => { $crate::parsing::lexer::Syntax::AS_KW};
     [is] => { $crate::parsing::lexer::Syntax::IS_KW};
@@ -316,6 +317,9 @@ def! {
     #[token("super")]
     SUPER_KW = ["super"],
 
+    #[token("pub")]
+    PUB_KW = ["pub"],
+
     #[token("and")]
     AND_KW = ["and"],
 
@@ -442,6 +446,7 @@ def! {
     TYPE_PARAM,
     TYPE_PARAM_BOUND,
     PATH_SEGMENT,
+    VISIBILITY,
 
     USE_ROOT_PATH @USE_FIRST,
     USE_SUPER_PATH,
@@ -456,12 +461,6 @@ def! {
 
     NILABLE_TYPE @TYPE_EXPR_FIRST,
     PAREN_TYPE,
-    LIT_TYPE,
-    LIT_TYPE_STRING,
-    LIT_TYPE_INT,
-    LIT_TYPE_FLOAT,
-    LIT_TYPE_BOOL,
-    ANY_TYPE,
     PATH_TYPE,
     FN_TYPE,
     UNIT_TYPE,
@@ -623,6 +622,10 @@ impl Syntax {
 
     pub fn is_member(self) -> bool {
         matches!(self, Self::FIELD | Self::FN_ITEM)
+    }
+
+    pub fn is_visibility(self) -> bool {
+        matches!(self, Self::SUPER_KW | Self::PUB_KW)
     }
 
     pub fn is_stmt(self) -> bool {

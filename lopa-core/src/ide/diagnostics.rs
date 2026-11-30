@@ -1,8 +1,12 @@
 use std::{ops::Range, sync::Arc};
 
-use crate::{common::PathNodeType, def::{
-    BodyMap, HirNodeId, TypeExprId, UseTreeId, hir::{ClassId, EnumId, FunctionId, ModuleId, StructId, TraitId, UseItemId},
-}};
+use crate::{
+    common::PathNodeType,
+    def::{
+        BodyMap, HirNodeId, TypeExprId, UseTreeId,
+        hir::{ClassId, EnumId, FunctionId, ModuleId, StructId, TraitId, UseItemId},
+    },
+};
 
 //TODO: refactor this (add more kinds for each class of error like in rust)
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -14,7 +18,7 @@ pub enum DiagnosticKind {
 }
 
 #[derive(Clone, PartialEq, Debug, Eq, Hash)]
-    pub enum DiagnosticLocation {
+pub enum DiagnosticLocation {
     Module(ModuleId),
     Struct(StructId),
     Class(ClassId),
@@ -26,8 +30,8 @@ pub enum DiagnosticKind {
         tree_id: UseTreeId,
     },
     Param {
-        fn_item: FunctionId,
-        param_num: usize,
+        fn_item_id: FunctionId,
+        param_index: usize,
     },
     HirNode {
         id: HirNodeId,

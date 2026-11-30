@@ -13,12 +13,10 @@ CALL_EXPR: 0..20
         IDENT: 5..8 "Vec"
         GENERIC_ARGUMENTS: 8..13 
           LT: 8..9 "<"
-          LIT_TYPE: 9..12 
-            LIT_TYPE_INT: 9..12 
-              PATH_TYPE: 9..12 
-                PATH: 9..12 
-                  PATH_SEGMENT: 9..12 
-                    IDENT: 9..12 "int"
+          PATH_TYPE: 9..12 
+            PATH: 9..12 
+              PATH_SEGMENT: 9..12 
+                IDENT: 9..12 "int"
           GT: 12..13 ">"
       COLON: 13..14 ":"
       COLON: 14..15 ":"

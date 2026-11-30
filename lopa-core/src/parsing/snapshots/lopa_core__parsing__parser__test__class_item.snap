@@ -1,6 +1,6 @@
 ---
 source: lopa-core/src/parsing/parser.rs
-expression: "parse(\"class MyClass: Parent {\n                    foo: Foo = Foo::new(1,2,3);\n                    bar: Bar;\n                    fn new(self) -> Self {}\n                }\n                \",\n|p| p.class_item())"
+expression: "parse(\"class MyClass: Parent {\n                    foo: Foo = Foo::new(1,2,3);\n                    bar: Bar;\n                    fn new(self) -> Self {}\n                }\n                \",\n|p| p.class_item(0))"
 ---
 CLASS_ITEM: 0..163 
   CLASS_KW: 0..5 "class"

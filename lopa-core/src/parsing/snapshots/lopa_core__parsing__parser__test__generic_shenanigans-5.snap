@@ -19,12 +19,10 @@ LET_STMT: 0..20
           IDENT: 10..13 "Vec"
           GENERIC_ARGUMENTS: 13..18 
             LT: 13..14 "<"
-            LIT_TYPE: 14..17 
-              LIT_TYPE_INT: 14..17 
-                PATH_TYPE: 14..17 
-                  PATH: 14..17 
-                    PATH_SEGMENT: 14..17 
-                      IDENT: 14..17 "int"
+            PATH_TYPE: 14..17 
+              PATH: 14..17 
+                PATH_SEGMENT: 14..17 
+                  IDENT: 14..17 "int"
             GT: 17..18 ">"
     R_PAREN: 18..19 ")"
   SEMI: 19..20 ";"

@@ -82,7 +82,7 @@ pub fn walk_item<'db, W: HirWalker<'db> + ?Sized>(
             let contents = item.contents(db);
             for param in contents.params.params(db).iter() {
                 match param.kind(db) {
-                    hir::FnParamKind::SelfParam => {}
+                    hir::FnParamKind::Slf => {}
                     hir::FnParamKind::Pat { ty, pat, expr } => {
                         if let Some(ty) = ty {
                             walker.walk_type_expr(db, ty, ctx);
@@ -236,10 +236,8 @@ pub fn walk_type_expr<'db, W: HirWalker<'db> + ?Sized>(
                 walker.walk_type_expr(db, output, ctx);
             }
         }
-        hir::TypeExprKind::Any
-        | hir::TypeExprKind::Unit
+        hir::TypeExprKind::Unit
         | hir::TypeExprKind::Never
-        | hir::TypeExprKind::Lit(_)
         | hir::TypeExprKind::Path(_)
         | hir::TypeExprKind::SelfTy => {}
     }

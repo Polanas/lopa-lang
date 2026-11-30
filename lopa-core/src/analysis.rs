@@ -1,4 +1,4 @@
-use crate::ide::{self, Diagnostic, File, RenderedDiagnostic};
+use crate::ide::{File, RenderedDiagnostic};
 
 #[salsa::db]
 #[derive(Default, Clone)]

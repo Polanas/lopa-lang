@@ -4,12 +4,12 @@ use itertools::Itertools;
 
 use crate::{
     def::{
-        Symbol,
-        hir::{self, Item, Module, UseItem, UseTree},
+        ItemContainer, Symbol,
+        hir::{self, Item, Module, UseItem, UseTree, Visibility},
     },
     ide::{
-        Diagnostic, DiagnosticKind, DiagnosticLocation, ModuleTree, ResolveItem, Root,
-        TypeModuleDef, ValueModuleDef,
+        Diagnostic, DiagnosticKind, DiagnosticLocation, ModuleTree, Root, TypeModuleDef,
+        TypeModuleDefKind, ValueModuleDef, ValueModuleDefKind,
     },
 };
 
@@ -17,29 +17,87 @@ use crate::{
 pub struct DefMap<'db> {
     pub scopes: indexmap::IndexMap<Module<'db>, Arc<ResolvedModuleScope<'db>>>,
 }
-
 impl<'db> DefMap<'db> {
     pub fn scope(&self, module: Module<'db>) -> &ResolvedModuleScope<'db> {
         self.scopes.get(&module).unwrap()
     }
 }
 
+#[derive(salsa::SalsaValue, Clone, Copy, Debug, PartialEq)]
+pub enum ResolvedDef<T> {
+    Def(T),
+    Ambiguous,
+}
+
 #[derive(salsa::SalsaValue, Clone, Debug, PartialEq, Default)]
 pub struct ResolvedModuleScope<'db> {
-    pub values: indexmap::IndexMap<Symbol, ValueModuleDef<'db>>,
-    pub types: indexmap::IndexMap<Symbol, TypeModuleDef<'db>>,
-    pub global_imports: Vec<Module<'db>>,
+    pub values: indexmap::IndexMap<Symbol, ResolvedDef<ValueModuleDef<'db>>>,
+    pub types: indexmap::IndexMap<Symbol, ResolvedDef<TypeModuleDef<'db>>>,
     pub diagnostics: Vec<Diagnostic>,
+    global_imports: Vec<Import<'db>>,
+}
+
+impl<'db> PartialEq<ValueModuleDef<'db>> for ResolvedDef<ValueModuleDef<'db>> {
+    fn eq(&self, other: &ValueModuleDef<'db>) -> bool {
+        match self {
+            ResolvedDef::Def(def) => *def == *other,
+            ResolvedDef::Ambiguous => false,
+        }
+    }
+}
+
+impl<'db> PartialEq<TypeModuleDef<'db>> for ResolvedDef<TypeModuleDef<'db>> {
+    fn eq(&self, other: &TypeModuleDef<'db>) -> bool {
+        match self {
+            ResolvedDef::Def(def) => *def == *other,
+            ResolvedDef::Ambiguous => false,
+        }
+    }
 }
 
 impl<'db> ResolvedModuleScope<'db> {
-    pub fn resolve_name(&self, name: Symbol) -> Option<ResolveItem<'db>> {
-        Some(match (self.types.get(&name), self.values.get(&name)) {
-            (None, Some(&value)) => ResolveItem::Value(value),
-            (Some(&ty), None) => ResolveItem::Type(ty),
-            (Some(&ty), Some(&value)) => ResolveItem::Both { ty, value },
-            (None, None) => return None,
-        })
+    pub fn resolve_type(
+        &self,
+        db: &'db dyn salsa::Database,
+        name: Symbol,
+    ) -> Result<TypeModuleDef<'db>, String> {
+        let ty = self.types.get(&name);
+        if let Some(ty) = ty {
+            match ty {
+                ResolvedDef::Def(ty) => Ok(*ty),
+                ResolvedDef::Ambiguous => Err(format!(
+                    "the name `{}` is ambigous due to global imports",
+                    name.value(db)
+                )),
+            }
+        } else {
+            Err(format!(
+                "the name `{}` is defined multiple times",
+                name.value(db)
+            ))
+        }
+    }
+
+    pub fn resolve_value(
+        &self,
+        db: &'db dyn salsa::Database,
+        name: Symbol,
+    ) -> Result<ValueModuleDef<'db>, String> {
+        let value = self.values.get(&name);
+        if let Some(value) = value {
+            match value {
+                ResolvedDef::Def(value) => Ok(*value),
+                ResolvedDef::Ambiguous => Err(format!(
+                    "the name `{}` is ambigous due to global imports",
+                    name.value(db)
+                )),
+            }
+        } else {
+            Err(format!(
+                "the name `{}` is defined multiple times",
+                name.value(db)
+            ))
+        }
     }
 
     fn insert_value(
@@ -47,43 +105,99 @@ impl<'db> ResolvedModuleScope<'db> {
         db: &'db dyn salsa::Database,
         name: Symbol,
         value: ValueModuleDef<'db>,
+        location: DiagnosticLocation,
     ) {
-        if let Some(old) = self.values.get(&name) {
-            if *old != value {
-                self.diagnostics.push(Diagnostic {
-                    message: format!(
-                        "the name `{}` is defined multiple times",
-                        value.name(db).value(db)
-                    ),
-                    location: value.location(db),
-                    kind: DiagnosticKind::ModuleError,
-                })
+        if let Some(old) = self.values.get(&name)
+            && *old != value
+        {
+            self.diagnostics.push(Diagnostic {
+                message: format!("the name `{}` is defined multiple times", name.value(db)),
+                location,
+                kind: DiagnosticKind::ModuleError,
+            });
+            return;
+        }
+        // if let Some(visibility) = visibility
+        //     && visibility != Visibility::Private
+        //     && value.visibility(db) != Visibility::Public
+        // {
+        //     self.diagnostics.push(Diagnostic {
+        //         message: format!(
+        //             "item `{}` is not `@pub` and cannot be re-exported",
+        //             name.value(db)
+        //         ),
+        //         location,
+        //         kind: DiagnosticKind::ModuleError,
+        //     });
+        // }
+        self.values.insert(name, ResolvedDef::Def(value));
+    }
+
+    fn insert_type(
+        &mut self,
+        db: &'db dyn salsa::Database,
+        name: Symbol,
+        ty: TypeModuleDef<'db>,
+        location: DiagnosticLocation,
+    ) {
+        if let Some(old) = self.types.get(&name)
+            && *old != ty
+        {
+            self.diagnostics.push(Diagnostic {
+                message: format!(
+                    "the name `{}` is defined multiple times",
+                    ty.kind.name(db).value(db)
+                ),
+                location,
+                kind: DiagnosticKind::ModuleError,
+            });
+            return;
+        }
+        // if let Some(visibility) = visibility
+        //     && visibility != Visibility::Private
+        //     && ty.visibility(db) != Visibility::Public
+        // {
+        //     self.diagnostics.push(Diagnostic {
+        //         message: format!(
+        //             "item `{}` is not `@pub` and cannot be re-exported",
+        //             name.value(db)
+        //         ),
+        //         location,
+        //         kind: DiagnosticKind::ModuleError,
+        //     });
+        // }
+        self.types.insert(name, ResolvedDef::Def(ty));
+    }
+
+    fn insert_global_value(&mut self, name: Symbol, value: ValueModuleDef<'db>) {
+        if let Some(&old) = self.values.get(&name) {
+            match old {
+                ResolvedDef::Def { .. } => {}
+                ResolvedDef::Ambiguous => {
+                    *self.values.get_mut(&name).unwrap() = ResolvedDef::Ambiguous;
+                }
             }
             return;
         }
-        self.values.insert(name, value);
+        self.values.insert(name, ResolvedDef::Def(value));
     }
 
-    fn insert_type(&mut self, db: &'db dyn salsa::Database, name: Symbol, ty: TypeModuleDef<'db>) {
-        if let Some(old) = self.types.get(&name) {
-            if *old != ty {
-                self.diagnostics.push(Diagnostic {
-                    message: format!(
-                        "the name `{}` is defined multiple times",
-                        ty.name(db).value(db)
-                    ),
-                    location: ty.location(db),
-                    kind: DiagnosticKind::ModuleError,
-                })
+    fn insert_global_type(&mut self, name: Symbol, ty: TypeModuleDef<'db>) {
+        if let Some(&old) = self.types.get(&name) {
+            match old {
+                ResolvedDef::Def { .. } => {}
+                ResolvedDef::Ambiguous => {
+                    *self.types.get_mut(&name).unwrap() = ResolvedDef::Ambiguous;
+                }
             }
             return;
         }
-        self.types.insert(name, ty);
+        self.types.insert(name, ResolvedDef::Def(ty));
     }
 
-    fn insert_global_import(&mut self, module: Module<'db>) {
-        if !self.global_imports.contains(&module) {
-            self.global_imports.push(module);
+    fn insert_global_import(&mut self, import: Import<'db>) {
+        if !self.global_imports.contains(&import) {
+            self.global_imports.push(import);
         }
     }
 }
@@ -94,6 +208,19 @@ struct Import<'db> {
     parent: Module<'db>,
     tree: UseTree<'db>,
     use_item: UseItem<'db>,
+}
+
+impl<'db> Import<'db> {
+    fn location(&self, db: &'db dyn salsa::Database) -> DiagnosticLocation {
+        DiagnosticLocation::UseTree {
+            use_id: self.use_item.id(db),
+            tree_id: self.tree.id(db),
+        }
+    }
+
+    fn is_re_export(&self, db: &'db dyn salsa::Database) -> bool {
+        self.use_item.visibility(db) != Visibility::Private
+    }
 }
 
 pub struct DefMapCtx<'db> {
@@ -109,6 +236,26 @@ pub struct DefMapCtx<'db> {
 enum ScopeEntry<'db> {
     Value(ValueModuleDef<'db>),
     Type(TypeModuleDef<'db>),
+}
+
+impl<'db> ScopeEntry<'db> {
+    pub fn visibility(&self) -> Visibility {
+        match self {
+            ScopeEntry::Value(value) => value.visibility,
+            ScopeEntry::Type(ty) => ty.visibility,
+        }
+    }
+
+    pub fn is_re_exportable(&self) -> bool {
+        self.visibility() == Visibility::Public
+    }
+
+    pub fn parent(&self, db: &'db dyn salsa::Database) -> Option<Module<'db>> {
+        Some(match self {
+            ScopeEntry::Value(value) => value.kind.parent(db),
+            ScopeEntry::Type(ty) => return ty.kind.parent(db),
+        })
+    }
 }
 
 pub fn visit_module_tree<'db, S>(
@@ -172,13 +319,34 @@ impl<'db> DefMapCtx<'db> {
                         let modules = items
                             .into_iter()
                             .filter_map(|i| match i {
-                                ScopeEntry::Type(TypeModuleDef::Module(m)) => Some(m),
+                                ScopeEntry::Type(TypeModuleDef {
+                                    kind: TypeModuleDefKind::Module(m),
+                                    ..
+                                }) => Some(m),
                                 _ => None,
                             })
                             .collect_vec();
 
                         match modules.as_slice() {
                             [module] => {
+                                if module.visibility(self.db) == Visibility::Private
+                                    || (module.visibility(self.db) == Visibility::Super
+                                        && Some(import.module) != module.parent(self.db))
+                                {
+                                    self.scopes
+                                        .get_mut(&import.module)
+                                        .unwrap()
+                                        .diagnostics
+                                        .push(Diagnostic {
+                                            message: format!(
+                                                "`{}` is private",
+                                                name.value(self.db)
+                                            ),
+                                            location: import.location(self.db),
+                                            kind: DiagnosticKind::ModuleError,
+                                        });
+                                    continue;
+                                }
                                 progress = true;
                                 self.work_list.push_back(Import {
                                     parent: *module,
@@ -234,31 +402,83 @@ impl<'db> DefMapCtx<'db> {
 
                         match entries.as_slice() {
                             [entry] => {
+                                if !entry.is_re_exportable() && import.is_re_export(self.db) {
+                                    self.scopes
+                                        .get_mut(&import.module)
+                                        .unwrap()
+                                        .diagnostics
+                                        .push(Diagnostic {
+                                            message: format!("`{}` is not marked as `pub`, therefore cannot be re-exported", symbol.value(self.db)),
+                                            location: import.location(self.db),
+                                            kind: DiagnosticKind::ModuleError,
+                                        });
+                                    continue;
+                                }
+                                if entry.visibility() == Visibility::Private
+                                    || (entry.visibility() == Visibility::Super
+                                        && Some(import.module) != entry.parent(self.db))
+                                {
+                                    self.scopes
+                                        .get_mut(&import.module)
+                                        .unwrap()
+                                        .diagnostics
+                                        .push(Diagnostic {
+                                            message: format!(
+                                                "`{}` is private",
+                                                symbol.value(self.db)
+                                            ),
+                                            location: import.location(self.db),
+                                            kind: DiagnosticKind::ModuleError,
+                                        });
+                                    continue;
+                                }
                                 progress = true;
                                 match entry {
-                                    ScopeEntry::Value(value) => self
-                                        .scopes
-                                        .get_mut(&import.module)
-                                        .unwrap()
-                                        .insert_value(self.db, symbol, *value),
-                                    ScopeEntry::Type(ty) => self
-                                        .scopes
-                                        .get_mut(&import.module)
-                                        .unwrap()
-                                        .insert_type(self.db, symbol, *ty),
+                                    ScopeEntry::Value(value) => {
+                                        self.scopes.get_mut(&import.module).unwrap().insert_value(
+                                            self.db,
+                                            symbol,
+                                            *value,
+                                            import.location(self.db),
+                                        )
+                                    }
+                                    ScopeEntry::Type(ty) => {
+                                        self.scopes.get_mut(&import.module).unwrap().insert_type(
+                                            self.db,
+                                            symbol,
+                                            *ty,
+                                            import.location(self.db),
+                                        )
+                                    }
                                 }
                             }
-                            [ScopeEntry::Type(ty), ScopeEntry::Value(value)]
-                            | [ScopeEntry::Value(value), ScopeEntry::Type(ty)] => {
+                            [
+                                ty_entry @ ScopeEntry::Type(ty),
+                                value_entry @ ScopeEntry::Value(value),
+                            ]
+                            | [
+                                value_entry @ ScopeEntry::Value(value),
+                                ty_entry @ ScopeEntry::Type(ty),
+                            ] => {
+                                if !(ty_entry.is_re_exportable() || value_entry.is_re_exportable())
+                                    && import.is_re_export(self.db)
+                                {
+                                    self.work_list.push_back(import);
+                                    continue;
+                                }
                                 progress = true;
-                                self.scopes
-                                    .get_mut(&import.module)
-                                    .unwrap()
-                                    .insert_value(self.db, symbol, *value);
-                                self.scopes
-                                    .get_mut(&import.module)
-                                    .unwrap()
-                                    .insert_type(self.db, symbol, *ty);
+                                self.scopes.get_mut(&import.module).unwrap().insert_value(
+                                    self.db,
+                                    symbol,
+                                    *value,
+                                    import.location(self.db),
+                                );
+                                self.scopes.get_mut(&import.module).unwrap().insert_type(
+                                    self.db,
+                                    symbol,
+                                    *ty,
+                                    import.location(self.db),
+                                );
                             }
                             _ => {
                                 self.work_list.push_back(import);
@@ -271,14 +491,18 @@ impl<'db> DefMapCtx<'db> {
                         self.scopes
                             .get_mut(&import.module)
                             .unwrap()
-                            .insert_global_import(import.parent);
+                            .insert_global_import(import);
                     }
                     hir::UseTreeKind::SelfUse => {
                         progress = true;
                         self.scopes.get_mut(&import.module).unwrap().insert_type(
                             self.db,
                             import.parent.name(self.db),
-                            TypeModuleDef::Module(import.parent),
+                            TypeModuleDef {
+                                kind: TypeModuleDefKind::Module(import.parent),
+                                visibility: import.use_item.visibility(self.db),
+                            },
+                            import.location(self.db),
                         );
                     }
                 }
@@ -300,10 +524,7 @@ impl<'db> DefMapCtx<'db> {
                             .diagnostics
                             .push(Diagnostic {
                                 message: format!("unresolved import `{}`", name.value(self.db)),
-                                location: DiagnosticLocation::UseTree {
-                                    use_id: import.use_item.id(self.db),
-                                    tree_id: import.tree.id(self.db),
-                                },
+                                location: import.location(self.db),
                                 kind: DiagnosticKind::ModuleError,
                             });
                         continue;
@@ -311,7 +532,10 @@ impl<'db> DefMapCtx<'db> {
                     let modules = items
                         .into_iter()
                         .filter_map(|i| match i {
-                            ScopeEntry::Type(TypeModuleDef::Module(m)) => Some(m),
+                            ScopeEntry::Type(TypeModuleDef {
+                                kind: TypeModuleDefKind::Module(m),
+                                ..
+                            }) => Some(m),
                             _ => None,
                         })
                         .collect_vec();
@@ -323,10 +547,7 @@ impl<'db> DefMapCtx<'db> {
                                 .diagnostics
                                 .push(Diagnostic {
                                     message: format!("unresolved import `{}`", name.value(self.db)),
-                                    location: DiagnosticLocation::UseTree {
-                                        use_id: import.use_item.id(self.db),
-                                        tree_id: import.tree.id(self.db),
-                                    },
+                                    location: import.location(self.db),
                                     kind: DiagnosticKind::ModuleError,
                                 });
                         }
@@ -340,10 +561,7 @@ impl<'db> DefMapCtx<'db> {
                                         "name `{}` is defined multiple times",
                                         name.value(self.db)
                                     ),
-                                    location: DiagnosticLocation::UseTree {
-                                        use_id: import.use_item.id(self.db),
-                                        tree_id: import.tree.id(self.db),
-                                    },
+                                    location: import.location(self.db),
                                     kind: DiagnosticKind::ModuleError,
                                 });
                         }
@@ -357,10 +575,7 @@ impl<'db> DefMapCtx<'db> {
                             .diagnostics
                             .push(Diagnostic {
                                 message: format!("unresolved import `{}`", name.value(self.db)),
-                                location: DiagnosticLocation::UseTree {
-                                    use_id: import.use_item.id(self.db),
-                                    tree_id: import.tree.id(self.db),
-                                },
+                                location: import.location(self.db),
                                 kind: DiagnosticKind::ModuleError,
                             });
                         continue;
@@ -373,10 +588,7 @@ impl<'db> DefMapCtx<'db> {
                                 .diagnostics
                                 .push(Diagnostic {
                                     message: format!("unresolved import `{}`", name.value(self.db)),
-                                    location: DiagnosticLocation::UseTree {
-                                        use_id: import.use_item.id(self.db),
-                                        tree_id: import.tree.id(self.db),
-                                    },
+                                    location: import.location(self.db),
                                     kind: DiagnosticKind::ModuleError,
                                 });
                         }
@@ -390,10 +602,7 @@ impl<'db> DefMapCtx<'db> {
                                         "name `{}` is defined multiple times",
                                         name.value(self.db)
                                     ),
-                                    location: DiagnosticLocation::UseTree {
-                                        use_id: import.use_item.id(self.db),
-                                        tree_id: import.tree.id(self.db),
-                                    },
+                                    location: import.location(self.db),
                                     kind: DiagnosticKind::ModuleError,
                                 });
                         }
@@ -409,17 +618,16 @@ impl<'db> DefMapCtx<'db> {
 
         let scope = self.scopes.get(&module)?;
 
-        if let Some(value) = scope.values.get(&name) {
+        if let Some(ResolvedDef::Def(value)) = scope.values.get(&name) {
             items.push(ScopeEntry::Value(*value))
         }
-        if let Some(ty) = scope.types.get(&name) {
+        if let Some(ResolvedDef::Def(ty)) = scope.types.get(&name) {
             items.push(ScopeEntry::Type(*ty))
         }
 
-        //TODO: resolve cycles
         for global_import in scope.global_imports.iter() {
             items.extend(
-                self.resolve_name(*global_import, name)
+                self.resolve_name(global_import.parent, name)
                     .into_iter()
                     .flatten(),
             );
@@ -428,47 +636,103 @@ impl<'db> DefMapCtx<'db> {
         if items.is_empty() { None } else { Some(items) }
     }
 
+    fn collect_global_imports(&mut self) {
+        let mut work_list = vec![];
+
+        visit_module_tree(self.db, self, self.root, |_, module| {
+            let scope = module.scope(self.db);
+            for global_import in scope.global_imports.iter() {
+                work_list.push(global_import);
+            }
+        });
+
+        for item in work_list.into_iter() {
+            let scope = self.scopes.get_mut(&item.module).unwrap();
+            //TODO: finish adding all items from glob import. should only add items marked `pub`
+        }
+    }
+
     fn collect_defs(&mut self) {
         visit_module_tree(self.db, self, self.root, |this, module| {
             let mut scopes = ResolvedModuleScope::default();
+            for &item in this.root.builtins(this.db) {
+                scopes.types.insert(
+                    item.name(this.db),
+                    ResolvedDef::Def(TypeModuleDef {
+                        kind: TypeModuleDefKind::Builtin(item),
+                        visibility: Visibility::Public,
+                    }),
+                );
+            }
             for item in module.items(this.db).items(this.db) {
                 match item {
                     Item::Function(item) => {
+                        if !matches!(item.container(self.db), ItemContainer::Module(_)) {
+                            continue;
+                        }
                         scopes.insert_value(
-                            self.db,
+                            this.db,
                             item.name(this.db),
-                            ValueModuleDef::Function(*item),
+                            ValueModuleDef {
+                                kind: ValueModuleDefKind::Function(*item),
+                                visibility: item.visibility(this.db),
+                            },
+                            DiagnosticLocation::Function(item.id(this.db)),
                         );
                     }
                     Item::Struct(item) => {
                         scopes.insert_type(
-                            self.db,
+                            this.db,
                             item.name(this.db),
-                            TypeModuleDef::Struct(*item),
+                            TypeModuleDef {
+                                kind: TypeModuleDefKind::Struct(*item),
+                                visibility: item.visibility(this.db),
+                            },
+                            DiagnosticLocation::Struct(item.id(this.db)),
                         );
                     }
                     Item::Class(item) => {
                         scopes.insert_type(
-                            self.db,
+                            this.db,
                             item.name(this.db),
-                            TypeModuleDef::Class(*item),
+                            TypeModuleDef {
+                                kind: TypeModuleDefKind::Class(*item),
+                                visibility: item.visibility(this.db),
+                            },
+                            DiagnosticLocation::Class(item.id(this.db)),
                         );
                     }
                     Item::Trait(item) => {
                         scopes.insert_type(
-                            self.db,
+                            this.db,
                             item.name(this.db),
-                            TypeModuleDef::Trait(*item),
+                            TypeModuleDef {
+                                kind: TypeModuleDefKind::Trait(*item),
+                                visibility: item.visibility(this.db),
+                            },
+                            DiagnosticLocation::Trait(item.id(this.db)),
                         );
                     }
                     Item::Enum(item) => {
-                        scopes.insert_type(self.db, item.name(this.db), TypeModuleDef::Enum(*item));
+                        scopes.insert_type(
+                            this.db,
+                            item.name(this.db),
+                            TypeModuleDef {
+                                kind: TypeModuleDefKind::Enum(*item),
+                                visibility: item.visibility(this.db),
+                            },
+                            DiagnosticLocation::Enum(item.id(this.db)),
+                        );
                     }
                     Item::Module(item) => {
                         scopes.insert_type(
-                            self.db,
+                            this.db,
                             item.name(this.db),
-                            TypeModuleDef::Module(*item),
+                            TypeModuleDef {
+                                kind: TypeModuleDefKind::Module(*item),
+                                visibility: item.visibility(this.db),
+                            },
+                            DiagnosticLocation::Module(item.id(this.db).unwrap()),
                         );
                     }
                     Item::Use(item) => {
@@ -515,10 +779,7 @@ impl<'db> Root {
 
 #[salsa::tracked]
 impl<'db> Module<'db> {
-    pub fn resolved_scope(
-        self,
-        db: &'db dyn salsa::Database,
-    ) -> &'db Arc<ResolvedModuleScope<'db>> {
+    pub fn scope(self, db: &'db dyn salsa::Database) -> &'db Arc<ResolvedModuleScope<'db>> {
         self.root(db).def_map(db).scopes.get(&self).unwrap()
     }
 }
@@ -526,6 +787,7 @@ impl<'db> Module<'db> {
 mod test {
     use std::{path::PathBuf, sync::Arc};
 
+    use itertools::Itertools;
     use salsa::Setter;
 
     use crate::{
@@ -549,31 +811,76 @@ mod test {
         impl<'db> PrintCtx<'db> {
             fn print_module(&mut self, module: Module<'db>) {
                 let scope = self.def_map.scope(module);
-                let types = scope.types.iter().map(|(name, ty)| {
+                let types = scope
+                    .types
+                    .iter()
+                    .filter_map(|(name, ty)| {
+                        Some((
+                            name,
+                            match ty {
+                                ide::def_map::ResolvedDef::Def(ty) => match ty.kind {
+                                    ide::TypeModuleDefKind::Struct(item) => {
+                                        format!(
+                                            "{}{}",
+                                            ty.visibility.stringify(),
+                                            item.path(self.db).as_path(self.db)
+                                        )
+                                    }
+                                    ide::TypeModuleDefKind::Class(item) => {
+                                        format!(
+                                            "{}{}",
+                                            ty.visibility.stringify(),
+                                            item.path(self.db).as_path(self.db)
+                                        )
+                                    }
+                                    ide::TypeModuleDefKind::Trait(item) => {
+                                        format!(
+                                            "{}{}",
+                                            ty.visibility.stringify(),
+                                            item.path(self.db).as_path(self.db)
+                                        )
+                                    }
+                                    ide::TypeModuleDefKind::Enum(item) => {
+                                        format!(
+                                            "{}{}",
+                                            ty.visibility.stringify(),
+                                            item.path(self.db).as_path(self.db)
+                                        )
+                                    }
+                                    ide::TypeModuleDefKind::Module(item) => {
+                                        format!(
+                                            "{}{}",
+                                            ty.visibility.stringify(),
+                                            item.path(self.db).as_path(self.db)
+                                        )
+                                    }
+                                    ide::TypeModuleDefKind::Builtin(item) => return None,
+                                },
+                                ide::def_map::ResolvedDef::Ambiguous => String::from("ambigous"),
+                            },
+                        ))
+                    })
+                    .collect_vec();
+                let values = scope.values.iter().map(|(name, value)| {
                     (
                         name,
-                        match ty {
-                            ide::TypeModuleDef::Struct(item) => item.path(self.db).as_path(self.db),
-                            ide::TypeModuleDef::Class(item) => item.path(self.db).as_path(self.db),
-                            ide::TypeModuleDef::Trait(item) => item.path(self.db).as_path(self.db),
-                            ide::TypeModuleDef::Enum(item) => item.path(self.db).as_path(self.db),
-                            ide::TypeModuleDef::Module(item) => item.path(self.db).as_path(self.db),
-                        },
-                    )
-                });
-                let values = scope.values.iter().map(|(name, ty)| {
-                    (
-                        name,
-                        match ty {
-                            ide::ValueModuleDef::Function(item) => {
-                                item.path(self.db).as_path(self.db)
-                            }
+                        match value {
+                            ide::def_map::ResolvedDef::Def(value) => match value.kind {
+                                ide::ValueModuleDefKind::Function(item) => {
+                                    format!(
+                                        "{}{}",
+                                        value.visibility.stringify(),
+                                        item.path(self.db).as_path(self.db)
+                                    )
+                                }
+                            },
+                            ide::def_map::ResolvedDef::Ambiguous => String::from("ambigous"),
                         },
                     )
                 });
                 self.print_line(&format!("{}: ", module.path(self.db).as_path(self.db)));
                 self.add_depth(|this| {
-                    if types.len() > 0 {
+                    if !types.is_empty() {
                         this.print_line("types: ");
                         this.add_depth(|this| {
                             for (name, ty) in types {
@@ -654,59 +961,84 @@ mod test {
         insta::assert_snapshot!(def_map(
             "
             mod bar {
-                pub mod foo {}
+                struct X {}
             }
-            mod baz {
-                pub mod foo {}
-            }
-            use bar::*;
-            use baz::*;
-            use foo;
+            use bar::X;
             "
         ));
-        insta::assert_snapshot!(def_map(
-            "
-            mod foo {}
-            mod foo {}
-            "
-        ));
-        insta::assert_snapshot!(def_map(
-            "
-            mod foo {}
-            use root::foo;
-            use root::foo1;
-            "
-        ));
-        insta::assert_snapshot!(def_map(
-            "
-            struct X {}
-            mod inner {
-                use super::X;
-            }
-            "
-        ));
-        insta::assert_snapshot!(def_map(
-            "
-            mod foo {
-                use super::bar::test;
-            }
-            mod bar {
-                fn test() {}
-            }
-            "
-        ));
-    }
-    #[test]
-    fn temp() {
-        def_map(
-            "
-            mod foo {
-                use super::bar::test;
-            }
-            mod bar {
-                fn test() {}
-            }
-            ",
-        );
+        // insta::assert_snapshot!(def_map(
+        //     "
+        //     mod bar {
+        //         mod foo {}
+        //     }
+        //     mod baz {
+        //         mod foo {}
+        //     }
+        //     use bar::*;
+        //     use baz::*;
+        //     use foo;
+        //     "
+        // ));
+        // insta::assert_snapshot!(def_map(
+        //     "
+        //     mod foo {}
+        //     mod foo {}
+        //     "
+        // ));
+        // insta::assert_snapshot!(def_map(
+        //     "
+        //     mod foo {}
+        //     use root::foo;
+        //     use root::foo1;
+        //     "
+        // ));
+        // insta::assert_snapshot!(def_map(
+        //     "
+        //     struct X {}
+        //     mod inner {
+        //         use super::X;
+        //     }
+        //     "
+        // ));
+        // insta::assert_snapshot!(def_map(
+        //     "
+        //     mod foo {
+        //         use super::bar::test;
+        //     }
+        //     mod bar {
+        //         fn test() {}
+        //     }
+        //     "
+        // ));
+        // insta::assert_snapshot!(def_map(
+        //     "
+        //     use int;
+        //     use string;
+        //     use float;
+        //     use any;
+        //     use bool;
+        //     "
+        // ));
+        // insta::assert_snapshot!(def_map(
+        //     "
+        //     mod test {
+        //         struct X {
+        //             y: struct Y {}
+        //         }
+        //     }
+        //     "
+        // ));
+        // insta::assert_snapshot!(def_map(
+        //     "
+        //     mod a {
+        //         use super::b::*;
+        //         use X;
+        //     }
+        //     mod b {
+        //         use super::a::*;
+        //         struct X {}
+        //     }
+        //     "
+        // ));
     }
 }

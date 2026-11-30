@@ -40,7 +40,8 @@ const TYPE_FIRST: TokenSet = TokenSet::new(&[
 ]);
 const PAT_FIRST: TokenSet =
     TokenSet::new(&[IDENT, INT, FLOAT, STRING, T!["("], T!["["]]).union(PATH_FIRST);
-const ITEM_TYPE_FIRST: TokenSet = TokenSet::new(&[T![struct], T![enum]]).union(TYPE_FIRST);
+const ITEM_TYPE_ITEM: TokenSet = TokenSet::new(&[T![struct], T![enum], T![class]]);
+const ITEM_TYPE_FIRST: TokenSet = ITEM_TYPE_ITEM.union(TYPE_FIRST);
 const ITEM_FIRST: TokenSet = TokenSet::new(&[
     T![fn],
     T![mod],
@@ -53,7 +54,7 @@ const ITEM_FIRST: TokenSet = TokenSet::new(&[
 ]);
 const MEMBER_FIRST: TokenSet = TokenSet::new(&[T![fn], IDENT]);
 const USE_FIRST: TokenSet = TokenSet::new(&[T!["{"], IDENT, T![*], T![self], T![root], T![super]]);
-const PATH_FIRST: TokenSet = TokenSet::new(&[T![root], T![super], T![self], T![Self], IDENT]);
+const PATH_FIRST: TokenSet = TokenSet::new(&[T![root], T![super], T![self], IDENT]);
 
 const GENERIC_ANCHOR: TokenSet = TokenSet::new(&[T![;], T!["{"], T!["("], T![")"], T![:], T![?]]);
 
@@ -425,27 +426,46 @@ impl<'a> Parser<'a> {
 
     fn item(&mut self) {
         self.compiler_attrib_list();
-        if self.at_any(ITEM_FIRST) {
-            match self.peek() {
-                T![fn] => self.fn_item(),
-                T![mod] => self.mod_item(),
-                T![struct] => self.struct_item(),
-                T![impl] => self.impl_item(),
-                T![enum] => self.enum_item(),
-                T![use] => self.use_item(),
-                T![class] => self.class_item(),
-                T![trait] => self.trait_item(),
-                _ => {
-                    self.advance_with_error(SyntaxErrorKind::ExpectedItem);
-                }
-            };
+        self.with_visibility(|this, checkpoint| {
+            if this.at_any(ITEM_FIRST) {
+                match this.peek() {
+                    T![fn] => this.fn_item(checkpoint),
+                    T![mod] => this.mod_item(checkpoint),
+                    T![struct] => this.struct_item(checkpoint),
+                    T![impl] => this.impl_item(),
+                    T![enum] => this.enum_item(checkpoint),
+                    T![use] => this.use_item(checkpoint),
+                    T![class] => this.class_item(checkpoint),
+                    T![trait] => this.trait_item(checkpoint),
+                    _ => {
+                        this.advance_with_error(SyntaxErrorKind::ExpectedItem);
+                    }
+                };
+            } else {
+                this.advance_with_error(SyntaxErrorKind::ExpectedItem);
+            }
+        });
+    }
+
+    fn with_visibility(&mut self, func: impl FnOnce(&mut Parser, usize)) {
+        let checkpoint = self.checkpoint();
+        self.visibility();
+        func(self, checkpoint);
+    }
+
+    fn visibility(&mut self) -> bool {
+        if let token @ (T![super] | T![pub]) = self.peek() {
+            self.with(VISIBILITY, |this| {
+                this.advance(token);
+            });
+            true
         } else {
-            self.advance_with_error(SyntaxErrorKind::ExpectedItem);
+            false
         }
     }
 
-    fn use_item(&mut self) {
-        self.with(USE_ITEM, |this| {
+    fn use_item(&mut self, checkpoint: usize) {
+        self.with_at(USE_ITEM, checkpoint, |this| {
             this.expect(T![use]);
             this.use_tree();
             this.expect(T![;]);
@@ -518,8 +538,8 @@ impl<'a> Parser<'a> {
         });
     }
 
-    fn enum_item(&mut self) {
-        self.with(ENUM_ITEM, |this| {
+    fn enum_item(&mut self, checkpoint: usize) {
+        self.with_at(ENUM_ITEM, checkpoint, |this| {
             this.expect(T![enum]);
             this.name();
             this.generics();
@@ -580,6 +600,13 @@ impl<'a> Parser<'a> {
 
     fn impl_item(&mut self) {
         self.with(IMPL_ITEM, |this| {
+            if let next = this.peek()
+                && next.is_visibility()
+            {
+                this.with(VISIBILITY, |this| {
+                    this.advance(next);
+                })
+            }
             this.expect(T![impl]);
             this.generics();
             this.type_expr();
@@ -590,7 +617,9 @@ impl<'a> Parser<'a> {
 
             while !this.at(T!["}"]) && !this.eof() {
                 if this.at(T![fn]) {
-                    this.fn_item();
+                    this.with_visibility(|this, checkpoint| {
+                        this.fn_item(checkpoint);
+                    });
                 } else {
                     if this.at_any(ITEM_FIRST) {
                         break;
@@ -603,8 +632,8 @@ impl<'a> Parser<'a> {
         });
     }
 
-    fn class_item(&mut self) {
-        self.with(CLASS_ITEM, |this| {
+    fn class_item(&mut self, checkpoint: usize) {
+        self.with_at(CLASS_ITEM, checkpoint, |this| {
             this.expect(T![class]);
             this.name();
             this.generics();
@@ -616,8 +645,8 @@ impl<'a> Parser<'a> {
         });
     }
 
-    fn trait_item(&mut self) {
-        self.with(TRAIT_ITEM, |this| {
+    fn trait_item(&mut self, checkpoint: usize) {
+        self.with_at(TRAIT_ITEM, checkpoint, |this| {
             this.expect(T![trait]);
             this.name();
             this.generics();
@@ -629,8 +658,8 @@ impl<'a> Parser<'a> {
         });
     }
 
-    fn struct_item(&mut self) {
-        self.with(STRUCT_ITEM, |this| {
+    fn struct_item(&mut self, checkpoint: usize) {
+        self.with_at(STRUCT_ITEM, checkpoint, |this| {
             this.expect(T![struct]);
             this.name();
             this.generics();
@@ -660,7 +689,8 @@ impl<'a> Parser<'a> {
 
     fn member(&mut self) {
         if self.at(T![fn]) {
-            self.fn_item();
+            let checkpoint = self.checkpoint();
+            self.fn_item(checkpoint);
         } else {
             self.field();
             self.expect(T![;]);
@@ -680,8 +710,8 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn mod_item(&mut self) {
-        self.with(MOD_ITEM, |this| {
+    fn mod_item(&mut self, checkpoint: usize) {
+        self.with_at(MOD_ITEM, checkpoint, |this| {
             this.expect(T![mod]);
             this.name();
 
@@ -697,8 +727,15 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn fn_item(&mut self) {
-        self.with(FN_ITEM, |this| {
+    fn fn_item(&mut self, checkpoint: usize) {
+        self.with_at(FN_ITEM, checkpoint, |this| {
+            if let next = this.peek()
+                && next.is_visibility()
+            {
+                this.with(VISIBILITY, |this| {
+                    this.advance(next);
+                })
+            }
             this.expect(T![fn]);
             this.name();
             this.generics();
@@ -824,12 +861,16 @@ impl<'a> Parser<'a> {
     }
 
     fn item_type_expr(&mut self) {
+        let checkpoint = self.checkpoint();
+        if self.visibility() && !self.at_any(ITEM_TYPE_ITEM) {
+            self.advance_with_error(SyntaxErrorKind::ExpectedType);
+            return;
+        }
         if self.at_any(ITEM_TYPE_FIRST) {
             match self.peek() {
-                T![struct] => self.struct_item(),
-                T![class] => self.class_item(),
-                T![trait] => self.trait_item(),
-                T![enum] => self.enum_item(),
+                T![struct] => self.struct_item(checkpoint),
+                T![class] => self.class_item(checkpoint),
+                T![enum] => self.enum_item(checkpoint),
                 _ => self.type_expr(),
             }
         } else {
@@ -845,9 +886,14 @@ impl<'a> Parser<'a> {
                 T![fn] => {
                     self.fn_type();
                 }
-                T![Self] => self.with(SELF_TYPE, |this| {
-                    this.expect(T![Self]);
-                }),
+                T![Self] => {
+                    self.with(SELF_TYPE, |this| {
+                        this.expect(T![Self]);
+                    });
+                    if self.ate(T![?]) {
+                        self.with_at(NILABLE_TYPE, checkpoint, |_| {});
+                    }
+                }
                 T![dyn] => self.with(DYN_TYPE, |this| {
                     this.expect(T![dyn]);
                     this.dyn_bounds();
@@ -877,37 +923,9 @@ impl<'a> Parser<'a> {
                     }
                 }
                 _ => {
-                    let next_span = self.nth_span(0);
-                    let can_be_lit = self.at_path_sep(1);
                     self.with(PATH_TYPE, |this| {
                         this.type_path();
                     });
-                    if !can_be_lit {
-                        match &self.input[next_span] {
-                            "int" => {
-                                self.with_at(LIT_TYPE_INT, checkpoint, |this| {
-                                    this.with_at(LIT_TYPE, checkpoint, |_| {});
-                                });
-                            }
-                            "float" => {
-                                self.with_at(LIT_TYPE_FLOAT, checkpoint, |this| {
-                                    this.with_at(LIT_TYPE, checkpoint, |_| {});
-                                });
-                            }
-                            "bool" => {
-                                self.with_at(LIT_TYPE_BOOL, checkpoint, |this| {
-                                    this.with_at(LIT_TYPE, checkpoint, |_| {});
-                                });
-                            }
-                            "string" => {
-                                self.with_at(LIT_TYPE_STRING, checkpoint, |this| {
-                                    this.with_at(LIT_TYPE, checkpoint, |_| {});
-                                });
-                            }
-                            "any" => self.with_at(ANY_TYPE, checkpoint, |_| {}),
-                            _ => {}
-                        }
-                    }
                     if self.ate(T![?]) {
                         self.with_at(NILABLE_TYPE, checkpoint, |_| {});
                     }
@@ -1029,9 +1047,6 @@ impl<'a> Parser<'a> {
             }
             T![self] => {
                 this.expect(T![self]);
-            }
-            T![Self] => {
-                this.expect(T![Self]);
             }
             _ => {
                 this.expect(IDENT);
@@ -2293,8 +2308,8 @@ mod test {
 
     #[test]
     fn mod_item() {
-        insta::assert_snapshot!(parse("mod my_mod { fn some_item() {} }", |p| p.mod_item()));
-        insta::assert_snapshot!(parse("mod my_mod;", |p| p.mod_item()));
+        insta::assert_snapshot!(parse("mod my_mod { fn some_item() {} }", |p| p.mod_item(0)));
+        insta::assert_snapshot!(parse("mod my_mod;", |p| p.mod_item(0)));
     }
 
     #[test]
@@ -2327,15 +2342,18 @@ mod test {
 
     #[test]
     fn fn_item() {
-        insta::assert_snapshot!(parse("fn test(a: int, b: string)->int { stmt; }", |p| p.fn_item()));
         insta::assert_snapshot!(parse(
-            "fn test() {
-              let x: string = { 10           };
-        }",
-            |p| p.fn_item()
+            "pub fn test(a: int, b: string)->int { stmt; }",
+            |p| p.fn_item(0)
         ));
-        insta::assert_snapshot!(parse("fn identity<T>() -> T { }", |p| p.fn_item()));
-        insta::assert_snapshot!(parse("fn some_fuc(@label(not_a) a: int) { }", |p| p.fn_item()));
+        insta::assert_snapshot!(parse(
+            "super fn test() {
+              let x: string = { 10 };
+        }",
+            |p| p.fn_item(0)
+        ));
+        insta::assert_snapshot!(parse("fn identity<T>() -> T { }", |p| p.fn_item(0)));
+        insta::assert_snapshot!(parse("fn some_fuc(@label(not_a) a: int) { }", |p| p.fn_item(0)));
     }
 
     #[test]
@@ -2353,7 +2371,6 @@ mod test {
         insta::assert_snapshot!(parse("super", |p| p.path_segment(PathKind::Expr)));
         insta::assert_snapshot!(parse("G<T1,T2>", |p| p.path_segment(PathKind::Expr)));
         insta::assert_snapshot!(parse("self::field", |p| p.path_segment(PathKind::Expr)));
-        insta::assert_snapshot!(parse("Self::func", |p| p.path_segment(PathKind::Expr)));
     }
 
     #[test]
@@ -2496,20 +2513,36 @@ mod test {
 
                     foo: Foo;
                     bar: Bar;
+
                     fn test(self) -> FooBar {
                         self.foo + self.bar
                     }
         }",
-            |p| p.enum_item()
+            |p| p.enum_item(0)
         ));
     }
 
     #[test]
     fn use_item() {
-        insta::assert_snapshot!(parse("use foo::bar::baz;", |p| p.use_item()));
-        insta::assert_snapshot!(parse("use foo::{bar,baz,*,self};", |p| p.use_item()));
-        insta::assert_snapshot!(parse("use root::test;", |p| p.use_item()));
-        insta::assert_snapshot!(parse("use super::test;", |p| p.use_item()));
+        insta::assert_snapshot!(parse("use foo::bar::baz;", |p| p.use_item(0)));
+        insta::assert_snapshot!(parse("use foo::{bar,baz,*,self};", |p| p.use_item(0)));
+        insta::assert_snapshot!(parse("use root::test;", |p| p.use_item(0)));
+        insta::assert_snapshot!(parse("use super::test;", |p| p.use_item(0)));
+    }
+
+    #[test]
+    fn visibility() {
+        insta::assert_snapshot!(parse(
+            "
+                pub mod test {
+                    pub struct X {}
+                    class Y { }
+                    super trait Z {}
+                    pub use {X,Y,Z};
+                }
+            ",
+            |p| p.module()
+        ))
     }
 
     #[test]
@@ -2520,7 +2553,7 @@ mod test {
                     fn default_func() {}
                     fn required_func();
                 }",
-            |p| p.trait_item()
+            |p| p.trait_item(0)
         ));
     }
 
@@ -2533,7 +2566,7 @@ mod test {
                     fn new(self) -> Self {}
                 }
                 ",
-            |p| p.class_item()
+            |p| p.class_item(0)
         ));
     }
 
@@ -2548,11 +2581,11 @@ mod test {
                     }
                 }
                 ",
-            |p| p.struct_item()
+            |p| p.struct_item(0)
         ));
-        insta::assert_snapshot!(parse("struct X { a: root::a::b::c; }", |p| p.struct_item()));
-        insta::assert_snapshot!(parse("struct Generic<A,B,C> {}", |p| p.struct_item()));
-        insta::assert_snapshot!(parse("struct Y { value: S<int,int,int>; }", |p| p.struct_item()));
+        insta::assert_snapshot!(parse("struct X { a: root::a::b::c; }", |p| p.struct_item(0)));
+        insta::assert_snapshot!(parse("struct Generic<A,B,C> {}", |p| p.struct_item(0)));
+        insta::assert_snapshot!(parse("struct Y { value: S<int,int,int>; }", |p| p.struct_item(0)));
     }
 
     #[test]

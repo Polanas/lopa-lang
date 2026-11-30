@@ -4,10 +4,13 @@ use la_arena::{Arena, Idx};
 
 use crate::{
     def::{
-        ExprId, PatId, Symbol,
-        hir::{self, Class, Enum, Expr, Function, Item, Module, Pat, Struct, Trait},
+        Symbol,
+        hir::{
+            self, Builtin, Class, Enum, Expr, Function, Item, Module, Pat, Struct, Trait,
+            Visibility,
+        },
     },
-    ide::{DiagnosticLocation, ResolveItem},
+    ide::DiagnosticLocation,
 };
 
 #[derive(salsa::Supertype, Clone, Copy, PartialEq, Eq, Hash, Debug, salsa::SalsaValue)]
@@ -21,20 +24,20 @@ pub enum ModuleDef<'db> {
 }
 
 impl<'db> ModuleDef<'db> {
-    pub fn as_type(&self) -> Option<TypeModuleDef<'db>> {
+    pub fn as_type(&self) -> Option<TypeModuleDefKind<'db>> {
         Some(match self {
-            ModuleDef::Struct(item) => TypeModuleDef::Struct(*item),
-            ModuleDef::Class(item) => TypeModuleDef::Class(*item),
-            ModuleDef::Trait(item) => TypeModuleDef::Trait(*item),
-            ModuleDef::Enum(item) => TypeModuleDef::Enum(*item),
-            ModuleDef::Module(item) => TypeModuleDef::Module(*item),
+            ModuleDef::Struct(item) => TypeModuleDefKind::Struct(*item),
+            ModuleDef::Class(item) => TypeModuleDefKind::Class(*item),
+            ModuleDef::Trait(item) => TypeModuleDefKind::Trait(*item),
+            ModuleDef::Enum(item) => TypeModuleDefKind::Enum(*item),
+            ModuleDef::Module(item) => TypeModuleDefKind::Module(*item),
             ModuleDef::Function(_) => return None,
         })
     }
 
-    pub fn as_value(&self) -> Option<ValueModuleDef<'db>> {
+    pub fn as_value(&self) -> Option<ValueModuleDefKind<'db>> {
         Some(match self {
-            ModuleDef::Function(item) => ValueModuleDef::Function(*item),
+            ModuleDef::Function(item) => ValueModuleDefKind::Function(*item),
             ModuleDef::Struct(_)
             | ModuleDef::Class(_)
             | ModuleDef::Trait(_)
@@ -44,90 +47,156 @@ impl<'db> ModuleDef<'db> {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, salsa::SalsaValue)]
+pub struct TypeModuleDef<'db> {
+    pub kind: TypeModuleDefKind<'db>,
+    pub visibility: Visibility,
+}
+
+impl<'db> TypeModuleDef<'db> {
+    pub fn with_visibility(self, visibility: Visibility) -> Self {
+        Self {
+            visibility,
+            kind: self.kind,
+        }
+    }
+}
+
 #[derive(salsa::Supertype, Clone, Copy, PartialEq, Eq, Hash, Debug, salsa::SalsaValue)]
-pub enum TypeModuleDef<'db> {
+pub enum TypeModuleDefKind<'db> {
     Struct(Struct<'db>),
     Class(Class<'db>),
     Trait(Trait<'db>),
     Enum(Enum<'db>),
     Module(Module<'db>),
+    Builtin(Builtin<'db>),
 }
 
-impl<'db> TypeModuleDef<'db> {
+impl<'db> TypeModuleDefKind<'db> {
+    pub fn parent(&self, db: &'db dyn salsa::Database) -> Option<Module<'db>> {
+        Some(match self {
+            TypeModuleDefKind::Struct(item) => item.parent(db),
+            TypeModuleDefKind::Class(item) => item.parent(db),
+            TypeModuleDefKind::Trait(item) => item.parent(db),
+            TypeModuleDefKind::Enum(item) => item.parent(db),
+            TypeModuleDefKind::Module(item) => return item.parent(db),
+            TypeModuleDefKind::Builtin(_) => unreachable!(),
+        })
+    }
     pub fn as_mod_def(&self) -> ModuleDef<'db> {
         match self {
-            TypeModuleDef::Struct(item) => ModuleDef::Struct(*item),
-            TypeModuleDef::Class(item) => ModuleDef::Class(*item),
-            TypeModuleDef::Trait(item) => ModuleDef::Trait(*item),
-            TypeModuleDef::Enum(item) => ModuleDef::Enum(*item),
-            TypeModuleDef::Module(item) => ModuleDef::Module(*item),
+            TypeModuleDefKind::Struct(item) => ModuleDef::Struct(*item),
+            TypeModuleDefKind::Class(item) => ModuleDef::Class(*item),
+            TypeModuleDefKind::Trait(item) => ModuleDef::Trait(*item),
+            TypeModuleDefKind::Enum(item) => ModuleDef::Enum(*item),
+            TypeModuleDefKind::Module(item) => ModuleDef::Module(*item),
+            TypeModuleDefKind::Builtin(_) => unreachable!(),
         }
     }
 
     pub fn name(&self, db: &'db dyn salsa::Database) -> Symbol {
         match self {
-            TypeModuleDef::Struct(item) => item.name(db),
-            TypeModuleDef::Class(item) => item.name(db),
-            TypeModuleDef::Trait(item) => item.name(db),
-            TypeModuleDef::Enum(item) => item.name(db),
-            TypeModuleDef::Module(item) => item.name(db),
+            TypeModuleDefKind::Struct(item) => item.name(db),
+            TypeModuleDefKind::Class(item) => item.name(db),
+            TypeModuleDefKind::Trait(item) => item.name(db),
+            TypeModuleDefKind::Enum(item) => item.name(db),
+            TypeModuleDefKind::Module(item) => item.name(db),
+            TypeModuleDefKind::Builtin(item) => item.name(db),
         }
     }
 
     pub fn location(&self, db: &'db dyn salsa::Database) -> DiagnosticLocation {
         match self {
-            TypeModuleDef::Struct(item) => DiagnosticLocation::Struct(item.id(db)),
-            TypeModuleDef::Class(item) => DiagnosticLocation::Class(item.id(db)),
-            TypeModuleDef::Trait(item) => DiagnosticLocation::Trait(item.id(db)),
-            TypeModuleDef::Enum(item) => DiagnosticLocation::Enum(item.id(db)),
-            TypeModuleDef::Module(item) => DiagnosticLocation::Module(item.id(db).expect("if Im asking for a location of a module, it shouldn't be a directory one without a file defined (which is the only way it could not have ast id)")),
+            TypeModuleDefKind::Struct(item) => DiagnosticLocation::Struct(item.id(db)),
+            TypeModuleDefKind::Class(item) => DiagnosticLocation::Class(item.id(db)),
+            TypeModuleDefKind::Trait(item) => DiagnosticLocation::Trait(item.id(db)),
+            TypeModuleDefKind::Enum(item) => DiagnosticLocation::Enum(item.id(db)),
+            TypeModuleDefKind::Module(item) => DiagnosticLocation::Module(item.id(db).expect("if Im asking for a location of a module, it shouldn't be a directory one without a file defined (which is the only way it could not have ast id)")),
+            TypeModuleDefKind::Builtin(_) => unreachable!(),
+        }
+    }
+    pub fn visibility(&self, db: &'db dyn salsa::Database) -> Visibility {
+        match self {
+            TypeModuleDefKind::Struct(item) => item.visibility(db),
+            TypeModuleDefKind::Class(item) => item.visibility(db),
+            TypeModuleDefKind::Trait(item) => item.visibility(db),
+            TypeModuleDefKind::Enum(item) => item.visibility(db),
+            TypeModuleDefKind::Module(item) => item.visibility(db),
+            TypeModuleDefKind::Builtin(item) => item.visibility(db),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, salsa::SalsaValue)]
+pub struct ValueModuleDef<'db> {
+    pub visibility: Visibility,
+    pub kind: ValueModuleDefKind<'db>,
+}
+
+impl<'db> ValueModuleDef<'db> {
+    pub fn with_visibility(self, visibility: Visibility) -> Self {
+        Self {
+            visibility,
+            kind: self.kind,
         }
     }
 }
 
 #[derive(salsa::Supertype, Clone, Copy, PartialEq, Eq, Hash, Debug, salsa::SalsaValue)]
-pub enum ValueModuleDef<'db> {
+pub enum ValueModuleDefKind<'db> {
     Function(Function<'db>),
 }
 
-impl<'db> ValueModuleDef<'db> {
+impl<'db> ValueModuleDefKind<'db> {
     pub fn as_mod_def(&self) -> ModuleDef<'db> {
         match self {
-            ValueModuleDef::Function(item) => ModuleDef::Function(*item),
+            ValueModuleDefKind::Function(item) => ModuleDef::Function(*item),
         }
     }
 
     pub fn name(&self, db: &'db dyn salsa::Database) -> Symbol {
         match self {
-            ValueModuleDef::Function(item) => item.name(db),
+            ValueModuleDefKind::Function(item) => item.name(db),
         }
     }
 
     pub fn location(&self, db: &'db dyn salsa::Database) -> DiagnosticLocation {
         match self {
-            ValueModuleDef::Function(item) => DiagnosticLocation::Function(item.id(db)),
+            ValueModuleDefKind::Function(item) => DiagnosticLocation::Function(item.id(db)),
+        }
+    }
+
+    pub fn visibility(&self, db: &'db dyn salsa::Database) -> Visibility {
+        match self {
+            ValueModuleDefKind::Function(item) => item.visibility(db),
+        }
+    }
+
+    pub fn parent(&self, db: &'db dyn salsa::Database) -> Module<'db> {
+        match self {
+            ValueModuleDefKind::Function(item) => item.parent(db),
         }
     }
 }
 
 #[derive(Clone, PartialEq, Default, salsa::SalsaValue)]
 pub struct ModuleDefs<'db> {
-    pub values: indexmap::IndexMap<Symbol, ValueModuleDef<'db>>,
-    pub types: indexmap::IndexMap<Symbol, TypeModuleDef<'db>>,
+    pub values: indexmap::IndexMap<Symbol, ValueModuleDefKind<'db>>,
+    pub types: indexmap::IndexMap<Symbol, TypeModuleDefKind<'db>>,
 }
 
 impl<'db> ModuleDefs<'db> {
-    pub fn resolve_item(&self, name: Symbol) -> Option<ResolveItem<'db>> {
-        let value = self.values.get(&name).cloned();
-        let ty = self.types.get(&name).cloned();
-
-        Some(match (value, ty) {
-            (Some(value), Some(ty)) => ResolveItem::Both { ty, value },
-            (Some(value), None) => ResolveItem::Value(value),
-            (None, Some(ty)) => ResolveItem::Type(ty),
-            _ => return None,
-        })
-    }
+    // pub fn resolve_item(&self, name: Symbol) -> Option<ResolveItem<'db>> {
+    //     let value = self.values.get(&name).cloned();
+    //     let ty = self.types.get(&name).cloned();
+    //
+    //     Some(match (value, ty) {
+    //         (Some(value), Some(ty)) => ResolveItem::Both { ty, value },
+    //         (Some(value), None) => ResolveItem::Value(value),
+    //         (None, Some(ty)) => ResolveItem::Type(ty),
+    //         _ => return None,
+    //     })
+    // }
 }
 
 #[salsa::tracked]
@@ -140,22 +209,22 @@ impl<'db> Module<'db> {
         for item in self.items(db).items(db).iter() {
             match item {
                 Item::Function(item) => {
-                    values.insert(item.name(db), ValueModuleDef::Function(*item));
+                    values.insert(item.name(db), ValueModuleDefKind::Function(*item));
                 }
                 Item::Struct(item) => {
-                    types.insert(item.name(db), TypeModuleDef::Struct(*item));
+                    types.insert(item.name(db), TypeModuleDefKind::Struct(*item));
                 }
                 Item::Enum(item) => {
-                    types.insert(item.name(db), TypeModuleDef::Enum(*item));
+                    types.insert(item.name(db), TypeModuleDefKind::Enum(*item));
                 }
                 Item::Module(item) => {
-                    types.insert(item.name(db), TypeModuleDef::Module(*item));
+                    types.insert(item.name(db), TypeModuleDefKind::Module(*item));
                 }
                 Item::Class(item) => {
-                    types.insert(item.name(db), TypeModuleDef::Class(*item));
+                    types.insert(item.name(db), TypeModuleDefKind::Class(*item));
                 }
                 Item::Trait(item) => {
-                    types.insert(item.name(db), TypeModuleDef::Trait(*item));
+                    types.insert(item.name(db), TypeModuleDefKind::Trait(*item));
                 }
                 Item::Use(_) | Item::Impl(_) => {}
             };
@@ -191,7 +260,7 @@ impl<'db> ExprScopesCtx<'db> {
                         self.traverse_pat(pat, root);
                     }
                 }
-                hir::FnParamKind::SelfParam => {}
+                hir::FnParamKind::Slf => {}
             }
         }
     }
@@ -395,13 +464,17 @@ impl<'db> ExprScopes<'db> {
         std::iter::successors(scope, move |&scope| self.scopes[scope].parent)
     }
 
-    pub fn resolve_name_in_scope(&self, scope: ScopeId<'db>, name: Symbol) -> Option<&ScopeEntry<'db>> {
+    pub fn resolve_name_in_scope(
+        &self,
+        scope: ScopeId<'db>,
+        name: Symbol,
+    ) -> Option<&ScopeEntry<'db>> {
         self.scope_chain(Some(scope))
             .find_map(|scope| self.entries(scope).iter().rev().find(|it| it.name == name))
     }
 }
 
-#[derive(Debug, PartialEq, Eq, Clone, salsa::SalsaValue)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy, salsa::SalsaValue)]
 pub struct ScopeEntry<'db> {
     name: Symbol,
     pat: Pat<'db>,

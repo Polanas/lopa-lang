@@ -1,7 +1,8 @@
 use std::marker::PhantomData;
 
 use crate::{
-    common::{BinaryOpKind, LitKind, LuaBinaryOpKind, PathSegmentIdent, TypeLitKind, UnaryOpKind},
+    common::{BinaryOpKind, LitKind, LuaBinaryOpKind, PathSegmentIdent, UnaryOpKind},
+    def::hir,
     parsing::{Children, Node, NodeId, Syntax},
 };
 
@@ -240,12 +241,14 @@ structs! {
         items: [Item],
     },
     MOD_ITEM = ModItem {
+        visibility: Visibility,
         mod_token: T![mod],
         name: Name,
         semi: T![;],
         items: [Item],
     },
     IMPL_ITEM = ImplItem {
+        visibility: Visibility,
         impl_token: T![impl],
         generics: Generics,
         first_type[0]: TypeExpr,
@@ -254,6 +257,7 @@ structs! {
         functions: [FnItem],
     },
     USE_ITEM = UseItem {
+        visibility: Visibility,
         use_keyword: T![use],
         use_tree: UseTree,
     },
@@ -284,6 +288,7 @@ structs! {
         right_brace_token: T!["}"],
     },
     ENUM_ITEM = EnumItem {
+        visibility: Visibility,
         enum_token: T![enum],
         name: Name,
         generics: Generics,
@@ -293,6 +298,7 @@ structs! {
         right_brace_token: T!["}"],
     },
     TRAIT_ITEM = TraitItem {
+        visibility: Visibility,
         trait_token: T![trait],
         name: Name,
         generics: Generics,
@@ -303,6 +309,7 @@ structs! {
         right_brace_token: T!["}"],
     },
     CLASS_ITEM = ClassItem {
+        visibility: Visibility,
         class_token: T![class],
         name: Name,
         generics: Generics,
@@ -314,6 +321,7 @@ structs! {
 
     },
     STRUCT_ITEM = StructItem {
+        visibility: Visibility,
         struct_token: T![struct],
         name: Name,
         generics: Generics,
@@ -338,7 +346,22 @@ structs! {
         eq_token: T![=],
         default_value: Expr,
     },
+    VISIBILITY = Visibility {
+        super_token: T![super],
+        pub_token: T![pub],
+
+        pub fn visibility(&self) -> hir::Visibility {
+            self.syntax().children().next().map(|node| {
+                match node.kind() {
+                    T![super] => hir::Visibility::Super,
+                    T![pub] => hir::Visibility::Public,
+                    _ => hir::Visibility::Private
+                }
+            }).unwrap_or_else(|| hir::Visibility::Private)
+        }
+    },
     FN_ITEM = FnItem {
+        visibility: Visibility,
         fn_token: T![fn],
         name: Name,
         generics: Generics,
@@ -413,25 +436,9 @@ structs! {
         ty: TypeExpr,
         mark_token: T![?],
     },
-    ANY_TYPE = AnyType {
-        path: PathType,
-    },
     UNIT_TYPE = UnitType {
         left_paren_token: T!["("],
         right_paren_token: T![")"],
-    },
-    LIT_TYPE = LitType {
-        path: PathType,
-        pub fn kind(&self) -> Option<TypeLitKind> {
-            let node = self.syntax().first()?;
-            Some(match node.kind() {
-                Syntax::LIT_TYPE_STRING => TypeLitKind::String,
-                Syntax::LIT_TYPE_INT => TypeLitKind::Int,
-                Syntax::LIT_TYPE_BOOL => TypeLitKind::Bool,
-                Syntax::LIT_TYPE_FLOAT => TypeLitKind::Float,
-                _ => return None,
-            })
-        }
     },
     FN_TYPE = FnType {
         fn_keyword: T![fn],
@@ -691,7 +698,6 @@ structs! {
                 T![super] => Some(PathSegmentIdent::Super),
                 T![root] => Some(PathSegmentIdent::Root),
                 T![self] => Some(PathSegmentIdent::Slf),
-                T![Self] => Some(PathSegmentIdent::SelfType),
                 T![ident] => Some(PathSegmentIdent::Symbol(&source[node.range()])),
                 _ => None
             }).next()
@@ -703,6 +709,7 @@ structs! {
     },
     COMPILER_ATTRIB = CompilerAttrib {
         at_token: T![@],
+        name: Name,
         left_paren_token: T!["("],
         items: [CompilerAttribItem],
         right_paren_token: T![")"],
@@ -1077,8 +1084,6 @@ enums! {
         ParenType,
         PathType,
         NilableType,
-        LitType,
-        AnyType,
         UnitType,
         FnType,
         SelfType,
@@ -1144,6 +1149,17 @@ mod test {
             .unwrap()
             .syntax()
             .should_eq(source, "a?.b");
+    }
+
+    #[test]
+    fn visibility() {
+        let source = "pub fn main(){}";
+        let tree = parse(source).0;
+        first::<FnItem>(&tree)
+            .visibility()
+            .unwrap()
+            .syntax()
+            .should_eq(source, "pub");
     }
 
     #[test]

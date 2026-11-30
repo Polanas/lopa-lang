@@ -1,10 +1,8 @@
 use la_arena::ArenaMap;
 
 use crate::def::{
-    ErasedAstId, Symbol,
-    hir::{
-        Class, ClassId, Enum, EnumId, Function, FunctionId, ImplBlock, ImplBlockId, Module,
-        ModuleId, Struct, StructId, Trait, TraitId, UseItem, UseItemId,
+    ErasedAstId, Symbol, hir::{
+        Class, ClassId, Enum, EnumId, Function, FunctionId, ImplBlock, ImplBlockId, Module, ModuleId, Struct, StructId, Trait, TraitId, UseItem, UseItemId, Visibility,
     },
 };
 
@@ -29,11 +27,23 @@ impl<'db> ItemContainer<'db> {
             ItemContainer::Impl(_) => return None,
         })
     }
+
+    pub fn container(&self, db: &'db dyn salsa::Database) -> Option<Self> {
+        Some(match self {
+            ItemContainer::Module(item) => return item.container(db),
+            ItemContainer::Class(item) => item.container(db),
+            ItemContainer::Enum(item) => item.container(db),
+            ItemContainer::Struct(item) => item.container(db),
+            ItemContainer::Trait(item) => item.container(db),
+            ItemContainer::Impl(item) => item.container(db),
+        })
+    }
 }
 
 #[derive(salsa::SalsaValue, Clone, Copy, PartialEq, Eq, Debug)]
 pub struct ItemData<'db, I> {
     pub item: I,
+    pub visibility: Visibility,
     pub container: ItemContainer<'db>,
 }
 

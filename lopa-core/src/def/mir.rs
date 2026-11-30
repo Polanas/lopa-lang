@@ -1,7 +1,8 @@
 use itertools::Itertools;
 
-use crate::common::TypeLitKind;
 use crate::def::Symbol;
+use crate::def::hir::{BuiltinKind, Pat};
+use crate::ide::Diagnostic;
 use crate::{common::LitKind, def::hir};
 
 #[salsa::interned(debug)]
@@ -40,6 +41,10 @@ impl<'db> Type<'db> {
         }
     }
 
+    pub fn unknown(db: &'db dyn salsa::Database) -> Self {
+        Self::new(db, TypeKind::Unknown)
+    }
+
     pub fn is_nilable(&self, db: &'db dyn salsa::Database) -> bool {
         matches!(self.kind(db), TypeKind::Nilable(_)) //should Unit also be nilable?
     }
@@ -70,17 +75,17 @@ impl<'db> Type<'db> {
     pub fn stringify(self, db: &'db dyn salsa::Database) -> Symbol {
         match self.kind(db) {
             TypeKind::Unknown => Symbol::new(db, "unknown"),
-            TypeKind::Any => Symbol::new(db, "any"),
             TypeKind::Unit => Symbol::new(db, "()"),
             TypeKind::Never => Symbol::new(db, "!"),
             TypeKind::Generic(symbol) => symbol,
-            TypeKind::Lit(lit_kind) => Symbol::new(
+            TypeKind::Builtin(lit_kind) => Symbol::new(
                 db,
                 match lit_kind {
-                    TypeLitKind::Float => "float",
-                    TypeLitKind::Int => "int",
-                    TypeLitKind::String => "string",
-                    TypeLitKind::Bool => "bool",
+                    BuiltinKind::Float => "float",
+                    BuiltinKind::Int => "int",
+                    BuiltinKind::String => "string",
+                    BuiltinKind::Bool => "bool",
+                    BuiltinKind::Any => "any",
                 },
             ),
             TypeKind::Struct { value, generics } => {
@@ -110,11 +115,10 @@ impl<'db> Type<'db> {
 #[derive(salsa::SalsaValue, Hash, PartialEq, Eq, Clone, Copy, Debug)]
 pub enum TypeKind<'db> {
     Unknown,
-    Any,
     Unit,
     Never,
     Generic(Symbol),
-    Lit(TypeLitKind),
+    Builtin(BuiltinKind),
     Struct {
         value: hir::Struct<'db>,
         generics: TypeList<'db>,
@@ -179,6 +183,10 @@ pub struct TypeList<'db> {
 }
 
 impl<'db> TypeList<'db> {
+    pub fn empty(db: &'db dyn salsa::Database) -> Self {
+        Self::new(db, [])
+    }
+
     pub fn from_generics(db: &'db dyn salsa::Database, generics: Generics<'db>) -> Self {
         if generics.params(db).is_empty() {
             return Self::new(db, []);
@@ -222,15 +230,74 @@ pub struct GenericParam<'db> {
 #[salsa::interned(debug)]
 pub struct FnParam<'db> {
     #[returns(copy)]
-    pub name: Option<Symbol>,
-    #[returns(copy)]
-    pub ty: Type<'db>,
+    pub kind: FnParamKind<'db>,
+}
+
+#[derive(PartialEq, Eq, Clone, Copy, Debug, salsa::SalsaValue, Hash)]
+pub enum FnParamKind<'db> {
+    Slf(Type<'db>),
+    Pat(Type<'db>),
 }
 
 #[salsa::interned(debug)]
 pub struct FnParams<'db> {
     #[returns(deref)]
     pub params: Vec<FnParam<'db>>,
+}
+
+#[derive(PartialEq, Eq, Clone, Copy, Debug, salsa::SalsaValue, Hash)]
+pub enum ImplTypes<'db> {
+    Inherent(Type<'db>),
+    Trait {
+        trait_ty: Type<'db>,
+        impl_ty: Type<'db>,
+    },
+}
+
+impl<'db> ImplTypes<'db> {
+    pub fn impl_ty(self) -> Type<'db> {
+        match self {
+            ImplTypes::Inherent(ty) => ty,
+            ImplTypes::Trait { impl_ty, .. } => impl_ty,
+        }
+    }
+}
+
+#[derive(PartialEq, Eq, Clone, Debug, salsa::SalsaValue, Hash)]
+pub struct ImplTypeContents<'db> {
+    pub types: ImplTypes<'db>,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+#[derive(PartialEq, Eq, Clone, Debug, salsa::SalsaValue, Hash)]
+pub struct FunctionTypeContents<'db> {
+    pub params: FnParams<'db>,
+    pub output: Type<'db>,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+#[derive(PartialEq, Eq, Clone, Debug, salsa::SalsaValue, Hash)]
+pub struct StructTypeContents<'db> {
+    pub member_types: TypeList<'db>,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+#[derive(PartialEq, Eq, Clone, Debug, salsa::SalsaValue, Hash)]
+pub struct EnumTypeContents<'db> {
+    pub member_types: TypeList<'db>,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+#[derive(PartialEq, Eq, Clone, Debug, salsa::SalsaValue, Hash)]
+pub struct ClassTypeContents<'db> {
+    pub member_types: TypeList<'db>,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+#[derive(PartialEq, Eq, Clone, Debug, salsa::SalsaValue, Hash)]
+pub struct TraitTypeContents<'db> {
+    pub member_types: TypeList<'db>,
+    pub diagnostics: Vec<Diagnostic>,
 }
 
 // #[salsa::tracked]

@@ -1,6 +1,6 @@
 ---
 source: lopa-core/src/parsing/parser.rs
-expression: "parse(\"use foo::{bar,baz,*,self};\", |p| p.use_item())"
+expression: "parse(\"use foo::{bar,baz,*,self};\", |p| p.use_item(0))"
 ---
 USE_ITEM: 0..26 
   USE_KW: 0..3 "use"

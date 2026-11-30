@@ -1,6 +1,6 @@
 ---
 source: lopa-core/src/parsing/parser.rs
-expression: "parse(\"struct X { a: root::a::b::c; }\", |p| p.struct_item())"
+expression: "parse(\"struct X { a: root::a::b::c; }\", |p| p.struct_item(0))"
 ---
 STRUCT_ITEM: 0..30 
   STRUCT_KW: 0..6 "struct"

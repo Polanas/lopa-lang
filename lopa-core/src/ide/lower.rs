@@ -16,6 +16,7 @@ struct BodyMapCtx<'db, 's> {
     source: &'s str,
     map: BodyMap,
     id_source: Option<BodyMapSource<'db>>,
+    member_index: usize,
     file: File,
 }
 
@@ -27,6 +28,7 @@ impl<'db, 's> BodyMapCtx<'db, 's> {
             file,
             map: Default::default(),
             id_source: None,
+            member_index: 0,
         }
     }
     fn impl_contents(mut self, item: ImplBlock<'db>) -> Option<ImplContents<'db>> {
@@ -50,7 +52,7 @@ impl<'db, 's> BodyMapCtx<'db, 's> {
             .unwrap_or_else(|| Generics::new(self.db, vec![]));
         let functions = ast_item
             .functions()
-            .map(|f| self.file.node_id_to_fn(self.db, f.id()))
+            .filter_map(|f| self.file.node_id_to_fn(self.db, f.id()))
             .collect_vec();
 
         Some(ImplContents {
@@ -102,10 +104,14 @@ impl<'db, 's> BodyMapCtx<'db, 's> {
 
         self.id_source = Some(BodyMapSource::Enum(item));
 
-        let members = ast_item
-            .members()
-            .filter_map(|e| self.member(e))
-            .collect_vec();
+        self.member_index = 0;
+        let mut members = vec![];
+        for member in ast_item.members() {
+            if let Some(member) = self.member(member, MemberParentItem::Enum(item)) {
+                self.member_index += 1;
+                members.push(member);
+            }
+        }
 
         let generics = ast_item
             .generics()
@@ -131,10 +137,14 @@ impl<'db, 's> BodyMapCtx<'db, 's> {
             .filter_map(|p| self.path(p))
             .collect::<Vec<_>>();
 
-        let members = ast_item
-            .members()
-            .filter_map(|e| self.member(e))
-            .collect_vec();
+        self.member_index = 0;
+        let mut members = vec![];
+        for member in ast_item.members() {
+            if let Some(member) = self.member(member, MemberParentItem::Trait(item)) {
+                self.member_index += 1;
+                members.push(member);
+            }
+        }
 
         let generics = ast_item
             .generics()
@@ -164,10 +174,14 @@ impl<'db, 's> BodyMapCtx<'db, 's> {
             .and_then(|p| p.path())
             .and_then(|p| self.path(p));
 
-        let members = ast_item
-            .members()
-            .filter_map(|e| self.member(e))
-            .collect_vec();
+        self.member_index = 0;
+        let mut members = vec![];
+        for member in ast_item.members() {
+            if let Some(member) = self.member(member, MemberParentItem::Class(item)) {
+                self.member_index += 1;
+                members.push(member);
+            }
+        }
 
         let generics = ast_item
             .generics()
@@ -189,10 +203,14 @@ impl<'db, 's> BodyMapCtx<'db, 's> {
 
         self.id_source = Some(BodyMapSource::Struct(item));
 
-        let members = ast_item
-            .members()
-            .filter_map(|e| self.member(e))
-            .collect_vec();
+        self.member_index = 0;
+        let mut members = vec![];
+        for member in ast_item.members() {
+            if let Some(member) = self.member(member, MemberParentItem::Struct(item)) {
+                self.member_index += 1;
+                members.push(member);
+            }
+        }
 
         let generics = ast_item
             .generics()
@@ -206,7 +224,11 @@ impl<'db, 's> BodyMapCtx<'db, 's> {
         })
     }
 
-    fn member(&mut self, member: parsing::Member) -> Option<Member<'db>> {
+    fn member(
+        &mut self,
+        member: parsing::Member,
+        parent: MemberParentItem<'db>,
+    ) -> Option<Member<'db>> {
         Some(match member {
             parsing::Member::Field(field_ast) => {
                 let name = field_ast
@@ -216,7 +238,7 @@ impl<'db, 's> BodyMapCtx<'db, 's> {
                 let ty = field_ast.ty().and_then(|ty| self.item_type_expr(ty));
                 let body = field_ast.default_value().and_then(|e| self.expr(e));
                 let field = Field::new(self.db, name, ty, body);
-                self.alloc_member(MemberKind::Field(field), member)
+                self.alloc_member(MemberKind::Field(field), member, parent)
             }
             parsing::Member::Variant(variant) => {
                 let name = variant
@@ -226,11 +248,11 @@ impl<'db, 's> BodyMapCtx<'db, 's> {
                 let ty = variant.ty().and_then(|ty| self.item_type_expr(ty));
                 let value = variant.value().and_then(|v| self.expr(v));
                 let variant = Variant::new(self.db, name, ty, value);
-                self.alloc_member(MemberKind::Variant(variant), member)
+                self.alloc_member(MemberKind::Variant(variant), member, parent)
             }
             parsing::Member::FnItem(fn_item) => {
-                let item = self.file.node_id_to_fn(self.db, fn_item.id());
-                self.alloc_member(MemberKind::Function(item), member)
+                let item = self.file.node_id_to_fn(self.db, fn_item.id())?;
+                self.alloc_member(MemberKind::Function(item), member, parent)
             }
         })
     }
@@ -241,15 +263,15 @@ impl<'db, 's> BodyMapCtx<'db, 's> {
     ) -> Option<ItemTypeExpr<'db>> {
         Some(match item_type_expr {
             parsing::ItemTypeExpr::StructItem(struct_item) => {
-                let item = self.file.node_id_to_struct(self.db, struct_item.id());
+                let item = self.file.node_id_to_struct(self.db, struct_item.id())?;
                 self.alloc_item_type_expr(ItemTypeExprKind::Struct(item), item_type_expr)
             }
             parsing::ItemTypeExpr::EnumItem(enum_item) => {
-                let item = self.file.node_id_to_enum(self.db, enum_item.id());
+                let item = self.file.node_id_to_enum(self.db, enum_item.id())?;
                 self.alloc_item_type_expr(ItemTypeExprKind::Enum(item), item_type_expr)
             }
             parsing::ItemTypeExpr::ClassItem(class_item) => {
-                let item = self.file.node_id_to_class(self.db, class_item.id());
+                let item = self.file.node_id_to_class(self.db, class_item.id())?;
                 self.alloc_item_type_expr(ItemTypeExprKind::Class(item), item_type_expr)
             }
             parsing::ItemTypeExpr::TypeExpr(type_expr) => {
@@ -264,7 +286,7 @@ impl<'db, 's> BodyMapCtx<'db, 's> {
 
     fn fn_param(&mut self, param: parsing::FnParam) -> Option<FnParam<'db>> {
         if param.self_token().is_some() {
-            return Some(FnParam::new(self.db, FnParamKind::SelfParam));
+            return Some(FnParam::new(self.db, FnParamKind::Slf));
         }
         let pat = param.pattern().and_then(|p| self.pat(p));
         let expr = param.default_value().and_then(|e| self.expr(e));
@@ -559,7 +581,6 @@ impl<'db, 's> BodyMapCtx<'db, 's> {
                 crate::common::PathSegmentIdent::Root => PathSegmentKind::Root,
                 crate::common::PathSegmentIdent::Super => PathSegmentKind::Super,
                 crate::common::PathSegmentIdent::Slf => PathSegmentKind::Slf,
-                crate::common::PathSegmentIdent::SelfType => PathSegmentKind::SelfType,
                 crate::common::PathSegmentIdent::Symbol(s) => {
                     PathSegmentKind::Symbol(Symbol::new(self.db, s))
                 }
@@ -603,9 +624,9 @@ impl<'db, 's> BodyMapCtx<'db, 's> {
                     .and_then(|nilable| self.type_expr(nilable))?;
                 self.alloc_type_expr(TypeExprKind::Nilable(ty), type_expr)
             }
-            parsing::TypeExpr::LitType(lit_type) => {
-                self.alloc_type_expr(TypeExprKind::Lit(lit_type.kind()?), type_expr)
-            }
+            // parsing::TypeExpr::LitType(lit_type) => {
+            //     self.alloc_type_expr(TypeExprKind::Lit(lit_type.kind()?), type_expr)
+            // }
             parsing::TypeExpr::FnType(fn_type) => {
                 let output = fn_type
                     .output()
@@ -625,7 +646,7 @@ impl<'db, 's> BodyMapCtx<'db, 's> {
                     type_expr,
                 )
             }
-            parsing::TypeExpr::AnyType(_) => self.alloc_type_expr(TypeExprKind::Any, type_expr),
+            // parsing::TypeExpr::AnyType(_) => self.alloc_type_expr(TypeExprKind::Any, type_expr),
             parsing::TypeExpr::UnitType(_) => self.alloc_type_expr(TypeExprKind::Unit, type_expr),
             parsing::TypeExpr::SelfType(_) => self.alloc_type_expr(TypeExprKind::SelfTy, type_expr),
             parsing::TypeExpr::TupleType(tuple_type) => {
@@ -679,9 +700,21 @@ impl<'db, 's> BodyMapCtx<'db, 's> {
         ItemTypeExpr::new(self.db, id, type_expr)
     }
 
-    fn alloc_member(&mut self, elem: MemberKind<'db>, elem_ast: parsing::Member) -> Member<'db> {
+    fn alloc_member(
+        &mut self,
+        elem: MemberKind<'db>,
+        elem_ast: parsing::Member,
+        parent: MemberParentItem<'db>,
+    ) -> Member<'db> {
         let id = self.map.insert_member(elem_ast);
-        Member::new(self.db, id, self.id_source.unwrap(), elem)
+        Member::new(
+            self.db,
+            id,
+            self.id_source.unwrap(),
+            elem,
+            parent,
+            self.member_index,
+        )
     }
 
     fn alloc_type_expr(
@@ -816,11 +849,16 @@ impl<'db, 'ast, 's> Ctx<'db, 'ast, 's> {
             self.file,
             UseItemId::new(self.ast_id_map.insert(use_item), self.file),
         );
+        let visibility = use_item
+            .visibility()
+            .map(|v| v.visibility())
+            .unwrap_or_else(|| Visibility::Private);
         self.items_map.insert_use(
             self.db,
             ItemData {
                 item,
                 container: self.current_container.unwrap(),
+                visibility,
             },
         );
         self.push_item(Item::Use(item));
@@ -837,11 +875,16 @@ impl<'db, 'ast, 's> Ctx<'db, 'ast, 's> {
             self.file,
             EnumId::new(self.ast_id_map.insert(enum_item), self.file),
         );
+        let visibility = enum_item
+            .visibility()
+            .map(|v| v.visibility())
+            .unwrap_or_else(|| Visibility::Private);
         self.items_map.insert_enum(
             self.db,
             ItemData {
                 item,
                 container: self.current_container.unwrap(),
+                visibility,
             },
         );
 
@@ -865,14 +908,18 @@ impl<'db, 'ast, 's> Ctx<'db, 'ast, 's> {
             self.file,
             StructId::new(self.ast_id_map.insert(struct_item), self.file),
         );
+        let visibility = struct_item
+            .visibility()
+            .map(|v| v.visibility())
+            .unwrap_or_else(|| Visibility::Private);
         self.items_map.insert_struct(
             self.db,
             ItemData {
                 item,
                 container: self.current_container.unwrap(),
+                visibility,
             },
         );
-        self.members(struct_item.members());
         self.with_container(
             |this| {
                 this.members(struct_item.members());
@@ -893,14 +940,18 @@ impl<'db, 'ast, 's> Ctx<'db, 'ast, 's> {
             self.file,
             ClassId::new(self.ast_id_map.insert(class_item), self.file),
         );
+        let visibility = class_item
+            .visibility()
+            .map(|v| v.visibility())
+            .unwrap_or_else(|| Visibility::Private);
         self.items_map.insert_class(
             self.db,
             ItemData {
                 item,
                 container: self.current_container.unwrap(),
+                visibility,
             },
         );
-        self.members(class_item.members());
         self.with_container(
             |this| {
                 this.members(class_item.members());
@@ -921,14 +972,18 @@ impl<'db, 'ast, 's> Ctx<'db, 'ast, 's> {
             self.file,
             TraitId::new(self.ast_id_map.insert(trait_item), self.file),
         );
+        let visibility = trait_item
+            .visibility()
+            .map(|v| v.visibility())
+            .unwrap_or_else(|| Visibility::Private);
         self.items_map.insert_trait(
             self.db,
             ItemData {
                 item,
                 container: self.current_container.unwrap(),
+                visibility,
             },
         );
-        self.members(trait_item.members());
         self.with_container(
             |this| {
                 this.members(trait_item.members());
@@ -940,6 +995,10 @@ impl<'db, 'ast, 's> Ctx<'db, 'ast, 's> {
     }
 
     fn impl_item(&mut self, impl_item: parsing::ImplItem<'ast>) -> Option<()> {
+        impl_item.impl_token()?;
+        if impl_item.first_type().is_none() && impl_item.second_type().is_none() {
+            return None;
+        }
         let item = ImplBlock::new(
             self.db,
             self.file,
@@ -958,6 +1017,7 @@ impl<'db, 'ast, 's> Ctx<'db, 'ast, 's> {
             ItemData {
                 item,
                 container: self.current_container.unwrap(),
+                visibility: Visibility::Public,
             },
         );
         self.push_item(Item::Impl(item));
@@ -972,11 +1032,16 @@ impl<'db, 'ast, 's> Ctx<'db, 'ast, 's> {
             self.file,
             FunctionId::new(self.ast_id_map.insert(fn_item), self.file),
         );
+        let visibility = fn_item
+            .visibility()
+            .map(|v| v.visibility())
+            .unwrap_or_else(|| Visibility::Private);
         self.items_map.insert_fn(
             self.db,
             ItemData {
                 item,
                 container: self.current_container.unwrap(),
+                visibility,
             },
         );
         self.push_item(Item::Function(item));
@@ -997,6 +1062,10 @@ impl<'db, 'ast, 's> Ctx<'db, 'ast, 's> {
                 parent: self.current_parent.unwrap(),
             },
         );
+        let visibility = mod_item
+            .visibility()
+            .map(|v| v.visibility())
+            .unwrap_or_else(|| Visibility::Private);
 
         let items = self.with_container(
             |this| {
@@ -1019,6 +1088,7 @@ impl<'db, 'ast, 's> Ctx<'db, 'ast, 's> {
             ItemData {
                 item,
                 container: self.current_container.unwrap(),
+                visibility,
             },
         );
         self.push_item(Item::Module(item));
@@ -1036,7 +1106,7 @@ impl<'db, 'ast, 's> Ctx<'db, 'ast, 's> {
             parsing::Member::Field(field) => field.ty()?,
             parsing::Member::Variant(variant) => variant.ty()?,
             parsing::Member::FnItem(item) => {
-                self.fn_item(item);
+                self.fn_item(item)?;
                 return Some(());
             }
         };
@@ -1061,42 +1131,27 @@ fn body_map_ctx<'db>(db: &'db dyn salsa::Database, file: File) -> BodyMapCtx<'db
     BodyMapCtx::new(db, source, file)
 }
 
-fn path<'db>(db: &'db dyn salsa::Database, item: ItemContainer<'db>) -> SymbolList {
+fn path<'db>(db: &'db dyn salsa::Database, item: Item<'db>) -> SymbolList {
+    let Some(parent) = item.parent(db) else {
+        return SymbolList::new(db, [item.name(db).unwrap()]);
+    };
+
     let mut symbols = vec![];
     fn path_rec<'db>(
         db: &'db dyn salsa::Database,
-        current: ItemContainer<'db>,
+        current: Module<'db>,
         symbols: &mut Vec<Symbol>,
     ) {
-        if let Some(name) = current.name(db) {
-            symbols.push(name);
-        }
-        match current {
-            ItemContainer::Module(item) => {
-                if let Some(parent) = item.parent(db).map(ItemContainer::Module) {
-                    path_rec(db, parent, symbols)
-                }
-            }
-            ItemContainer::Class(item) => {
-                path_rec(db, item.container(db), symbols);
-            }
-            ItemContainer::Enum(item) => {
-                path_rec(db, item.container(db), symbols);
-            }
-            ItemContainer::Struct(item) => {
-                path_rec(db, item.container(db), symbols);
-            }
-            ItemContainer::Trait(item) => {
-                path_rec(db, item.container(db), symbols);
-            }
-            ItemContainer::Impl(item) => {
-                path_rec(db, item.container(db), symbols);
-            }
-        }
+        symbols.push(current.name(db));
+        let Some(parent) = current.parent(db) else {
+            return;
+        };
+        path_rec(db, parent, symbols);
     }
-    path_rec(db, item, &mut symbols);
+    path_rec(db, parent, &mut symbols);
 
     symbols.reverse();
+    symbols.push(item.name(db).unwrap());
     SymbolList::new(db, symbols)
 }
 
@@ -1108,91 +1163,166 @@ impl<'db> ImplBlock<'db> {
         ctx.impl_contents(self).unwrap()
     }
 
-    #[salsa::tracked(returns(copy))]
     pub fn container(self, db: &'db dyn salsa::Database) -> ItemContainer<'db> {
         self.file(db).items_map(db)[self.id(db)].container
+    }
+
+    pub fn parent(self, db: &'db dyn salsa::Database) -> Module<'db> {
+        let mut current = self.file(db).items_map(db)[self.id(db)].container;
+        loop {
+            if let ItemContainer::Module(module) = current {
+                return module;
+            } else {
+                current = current.container(db).unwrap();
+            }
+        }
     }
 }
 
 #[salsa::tracked]
 impl<'db> Struct<'db> {
+    pub fn visibility(self, db: &'db dyn salsa::Database) -> Visibility {
+        self.file(db).items_map(db)[self.id(db)].visibility
+    }
+
     #[salsa::tracked(returns(ref))]
     pub fn contents(self, db: &'db dyn salsa::Database) -> StructContents<'db> {
         let ctx = body_map_ctx(db, self.file(db));
         ctx.struct_item(self).unwrap()
     }
 
-    #[salsa::tracked(returns(copy))]
     pub fn container(self, db: &'db dyn salsa::Database) -> ItemContainer<'db> {
         self.file(db).items_map(db)[self.id(db)].container
     }
 
+    pub fn parent(self, db: &'db dyn salsa::Database) -> Module<'db> {
+        let mut current = self.file(db).items_map(db)[self.id(db)].container;
+        loop {
+            if let ItemContainer::Module(module) = current {
+                return module;
+            } else {
+                current = current.container(db).unwrap();
+            }
+        }
+    }
+
     #[salsa::tracked(returns(copy))]
     pub fn path(self, db: &'db dyn salsa::Database) -> SymbolList {
-        path(db, ItemContainer::Struct(self))
+        path(db, Item::Struct(self))
     }
 }
 
 #[salsa::tracked]
 impl<'db> Trait<'db> {
+    pub fn visibility(self, db: &'db dyn salsa::Database) -> Visibility {
+        self.file(db).items_map(db)[self.id(db)].visibility
+    }
+
     #[salsa::tracked(returns(ref))]
     pub fn contents(self, db: &'db dyn salsa::Database) -> TraitContents<'db> {
         let ctx = body_map_ctx(db, self.file(db));
         ctx.trait_item(self).unwrap()
     }
 
-    #[salsa::tracked(returns(copy))]
     pub fn container(self, db: &'db dyn salsa::Database) -> ItemContainer<'db> {
         self.file(db).items_map(db)[self.id(db)].container
     }
 
+    pub fn parent(self, db: &'db dyn salsa::Database) -> Module<'db> {
+        let mut current = self.file(db).items_map(db)[self.id(db)].container;
+        loop {
+            if let ItemContainer::Module(module) = current {
+                return module;
+            } else {
+                current = current.container(db).unwrap();
+            }
+        }
+    }
+
     #[salsa::tracked(returns(copy))]
     pub fn path(self, db: &'db dyn salsa::Database) -> SymbolList {
-        path(db, ItemContainer::Trait(self))
+        path(db, Item::Trait(self))
     }
 }
 
 #[salsa::tracked]
 impl<'db> Class<'db> {
+    pub fn visibility(self, db: &'db dyn salsa::Database) -> Visibility {
+        self.file(db).items_map(db)[self.id(db)].visibility
+    }
+
     #[salsa::tracked(returns(ref))]
     pub fn contents(self, db: &'db dyn salsa::Database) -> ClassContents<'db> {
         let ctx = body_map_ctx(db, self.file(db));
         ctx.class_item(self).unwrap()
     }
 
-    #[salsa::tracked(returns(copy))]
     pub fn container(self, db: &'db dyn salsa::Database) -> ItemContainer<'db> {
         self.file(db).items_map(db)[self.id(db)].container
     }
 
+    pub fn parent(self, db: &'db dyn salsa::Database) -> Module<'db> {
+        let mut current = self.file(db).items_map(db)[self.id(db)].container;
+        loop {
+            if let ItemContainer::Module(module) = current {
+                return module;
+            } else {
+                current = current.container(db).unwrap();
+            }
+        }
+    }
+
     #[salsa::tracked(returns(copy))]
     pub fn path(self, db: &'db dyn salsa::Database) -> SymbolList {
-        path(db, ItemContainer::Class(self))
+        path(db, Item::Class(self))
     }
 }
 
 #[salsa::tracked]
 impl<'db> Enum<'db> {
+    pub fn visibility(self, db: &'db dyn salsa::Database) -> Visibility {
+        self.file(db).items_map(db)[self.id(db)].visibility
+    }
+
     #[salsa::tracked(returns(ref))]
     pub fn contents(self, db: &'db dyn salsa::Database) -> EnumContents<'db> {
         let ctx = body_map_ctx(db, self.file(db));
         ctx.enum_item(self).unwrap()
     }
 
-    #[salsa::tracked(returns(copy))]
     pub fn container(self, db: &'db dyn salsa::Database) -> ItemContainer<'db> {
         self.file(db).items_map(db)[self.id(db)].container
     }
 
+    pub fn parent(self, db: &'db dyn salsa::Database) -> Module<'db> {
+        let mut current = self.file(db).items_map(db)[self.id(db)].container;
+        loop {
+            if let ItemContainer::Module(module) = current {
+                return module;
+            } else {
+                current = current.container(db).unwrap();
+            }
+        }
+    }
+
     #[salsa::tracked(returns(copy))]
     pub fn path(self, db: &'db dyn salsa::Database) -> SymbolList {
-        path(db, ItemContainer::Enum(self))
+        path(db, Item::Enum(self))
     }
 }
 
 #[salsa::tracked]
 impl<'db> Module<'db> {
-    #[salsa::tracked(returns(copy))]
+    pub fn visibility(self, db: &'db dyn salsa::Database) -> Visibility {
+        if let Some(id) = self.id(db)
+            && let Some(file) = self.file(db)
+        {
+            file.items_map(db)[id].visibility
+        } else {
+            Visibility::Private
+        }
+    }
+
     pub fn container(self, db: &'db dyn salsa::Database) -> Option<ItemContainer<'db>> {
         if let Some(id) = self.id(db)
             && let Some(file) = self.file(db)
@@ -1208,43 +1338,62 @@ impl<'db> Module<'db> {
         if self.is_root_module(db) {
             return SymbolList::new(db, [Symbol::new(db, "root")]);
         }
-        path(db, ItemContainer::Module(self))
+        path(db, Item::Module(self))
     }
 }
 
 #[salsa::tracked]
 impl<'db> Function<'db> {
+    pub fn visibility(self, db: &'db dyn salsa::Database) -> Visibility {
+        self.file(db).items_map(db)[self.id(db)].visibility
+    }
+
     #[salsa::tracked(returns(ref))]
     pub fn contents(self, db: &'db dyn salsa::Database) -> FunctionContents<'db> {
         let ctx = body_map_ctx(db, self.file(db));
         ctx.fn_item(self).unwrap()
     }
 
-    #[salsa::tracked(returns(copy))]
     pub fn container(self, db: &'db dyn salsa::Database) -> ItemContainer<'db> {
         self.file(db).items_map(db)[self.id(db)].container
     }
 
+    pub fn parent(self, db: &'db dyn salsa::Database) -> Module<'db> {
+        let mut current = self.file(db).items_map(db)[self.id(db)].container;
+        loop {
+            if let ItemContainer::Module(module) = current {
+                return module;
+            } else {
+                current = current.container(db).unwrap();
+            }
+        }
+    }
+
     #[salsa::tracked(returns(copy))]
     pub fn path(self, db: &'db dyn salsa::Database) -> SymbolList {
-        path(db, self.container(db))
+        path(db, Item::Function(self))
     }
 }
 
 #[salsa::tracked]
 impl<'db> UseItem<'db> {
-    #[salsa::tracked(returns(clone))]
-    pub fn use_tree_map(self, db: &'db dyn salsa::Database) -> Option<Arc<UseTreeMap>> {
-        self.use_tree_and_map(db, self.file(db)).map(|(map, _)| map)
+    pub fn visibility(self, db: &'db dyn salsa::Database) -> Visibility {
+        self.file(db).items_map(db)[self.id(db)].visibility
     }
 
-    #[salsa::tracked(returns(clone))]
+    pub fn use_tree_map(self, db: &'db dyn salsa::Database) -> Option<&'db Arc<UseTreeMap>> {
+        self.use_tree_and_map(db, self.file(db))
+            .as_ref()
+            .map(|(map, _)| map)
+    }
+
     pub fn use_tree(self, db: &'db dyn salsa::Database) -> Option<UseTree<'db>> {
         self.use_tree_and_map(db, self.file(db))
-            .map(|(_, tree)| tree)
+            .as_ref()
+            .map(|(_, tree)| *tree)
     }
 
-    #[salsa::tracked(returns(clone))]
+    #[salsa::tracked(returns(ref))]
     pub fn use_tree_and_map(
         self,
         db: &'db dyn salsa::Database,
@@ -1308,9 +1457,19 @@ impl<'db> UseItem<'db> {
         Some((Arc::new(map), use_tree))
     }
 
-    #[salsa::tracked(returns(copy))]
     pub fn container(self, db: &'db dyn salsa::Database) -> ItemContainer<'db> {
         self.file(db).items_map(db)[self.id(db)].container
+    }
+
+    pub fn parent(self, db: &'db dyn salsa::Database) -> Module<'db> {
+        let mut current = self.file(db).items_map(db)[self.id(db)].container;
+        loop {
+            if let ItemContainer::Module(module) = current {
+                return module;
+            } else {
+                current = current.container(db).unwrap();
+            }
+        }
     }
 }
 
@@ -1319,40 +1478,40 @@ impl<'db> File {
         self,
         db: &'db dyn salsa::Database,
         node_id: parsing::NodeId,
-    ) -> Function<'db> {
-        let id = self.ast_map(db)[node_id];
+    ) -> Option<Function<'db>> {
+        let id = self.ast_map(db).get(node_id)?;
         let items_map = self.items_map(db);
-        items_map[FunctionId::new(AstId::from(id), self)].item
+        Some(items_map[FunctionId::new(AstId::from(id), self)].item)
     }
 
     pub fn node_id_to_struct(
         self,
         db: &'db dyn salsa::Database,
         node_id: parsing::NodeId,
-    ) -> Struct<'db> {
-        let id = self.ast_map(db)[node_id];
+    ) -> Option<Struct<'db>> {
+        let id = self.ast_map(db).get(node_id)?;
         let items_map = self.items_map(db);
-        items_map[StructId::new(AstId::from(id), self)].item
+        Some(items_map[StructId::new(AstId::from(id), self)].item)
     }
 
     pub fn node_id_to_class(
         self,
         db: &'db dyn salsa::Database,
         node_id: parsing::NodeId,
-    ) -> Class<'db> {
-        let id = self.ast_map(db)[node_id];
+    ) -> Option<Class<'db>> {
+        let id = self.ast_map(db).get(node_id)?;
         let items_map = self.items_map(db);
-        items_map[ClassId::new(AstId::from(id), self)].item
+        Some(items_map[ClassId::new(AstId::from(id), self)].item)
     }
 
     pub fn node_id_to_enum(
         self,
         db: &'db dyn salsa::Database,
         node_id: parsing::NodeId,
-    ) -> Enum<'db> {
-        let id = self.ast_map(db)[node_id];
+    ) -> Option<Enum<'db>> {
+        let id = self.ast_map(db).get(node_id)?;
         let items_map = self.items_map(db);
-        items_map[EnumId::new(AstId::from(id), self)].item
+        Some(items_map[EnumId::new(AstId::from(id), self)].item)
     }
 }
 

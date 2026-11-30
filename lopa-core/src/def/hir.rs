@@ -3,7 +3,7 @@ use std::sync::Arc;
 use itertools::Itertools;
 
 use crate::{
-    common::{BinaryOpKind, LitKind, TypeLitKind, UnaryOpKind},
+    common::{BinaryOpKind, LitKind, PathNodeType, UnaryOpKind},
     def::{
         AstId, BodyMap, ExprId, HirNodeId, ItemTypeExprId, MemberId, PatId, StmtId, Symbol,
         SymbolList, TypeExprId, UseTreeId,
@@ -15,6 +15,15 @@ use crate::{
 pub trait HirNode<'db> {
     fn hir_id(&self, db: &'db dyn salsa::Database) -> HirNodeId;
     fn body_map_source(&self, db: &'db dyn salsa::Database) -> BodyMapSource<'db>;
+    fn path_node_type(&self, db: &'db dyn salsa::Database) -> PathNodeType;
+    fn location(&self, db: &'db dyn salsa::Database, offset: usize) -> DiagnosticLocation {
+        DiagnosticLocation::PathSegment {
+            offset,
+            id: self.hir_id(db),
+            source: self.body_map_source(db).body_map(db),
+            node_type: self.path_node_type(db),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, salsa::SalsaValue, Hash, Eq)]
@@ -56,6 +65,13 @@ impl<'db> HirNode<'db> for Expr<'db> {
 
     fn body_map_source(&self, db: &'db dyn salsa::Database) -> BodyMapSource<'db> {
         self.source(db)
+    }
+
+    fn path_node_type(&self, db: &'db dyn salsa::Database) -> PathNodeType {
+        match self.kind(db) {
+            ExprKind::Record { .. } => PathNodeType::Record,
+            _ => PathNodeType::Expr,
+        }
     }
 }
 
@@ -273,6 +289,10 @@ impl<'db> HirNode<'db> for Pat<'db> {
     fn body_map_source(&self, db: &'db dyn salsa::Database) -> BodyMapSource<'db> {
         self.source(db)
     }
+
+    fn path_node_type(&self, _db: &'db dyn salsa::Database) -> PathNodeType {
+        PathNodeType::Pat
+    }
 }
 
 pub type FunctionId = InFile<AstId<parsing::FnItem<'static>>>;
@@ -296,6 +316,23 @@ pub enum ItemId {
     ImplBlock(ImplBlockId),
 }
 
+#[derive(PartialEq, Eq, Clone, Copy, Debug, salsa::SalsaValue, Hash)]
+pub enum Visibility {
+    Private,
+    Public,
+    Super,
+}
+
+impl Visibility {
+    pub fn stringify(&self) -> &str {
+        match self {
+            Visibility::Private => "",
+            Visibility::Public => "@pub ",
+            Visibility::Super => "@super ",
+        }
+    }
+}
+
 #[derive(salsa::Supertype, PartialEq, Eq, Clone, Copy, Debug, salsa::SalsaValue, Hash)]
 pub enum Item<'db> {
     Function(Function<'db>),
@@ -306,6 +343,34 @@ pub enum Item<'db> {
     Use(UseItem<'db>),
     Module(Module<'db>),
     Impl(ImplBlock<'db>),
+}
+
+impl<'db> Item<'db> {
+    pub fn parent(&self, db: &'db dyn salsa::Database) -> Option<Module<'db>> {
+        Some(match self {
+            Item::Function(item) => item.parent(db),
+            Item::Struct(item) => item.parent(db),
+            Item::Class(item) => item.parent(db),
+            Item::Trait(item) => item.parent(db),
+            Item::Enum(item) => item.parent(db),
+            Item::Use(item) => item.parent(db),
+            Item::Module(item) => return item.parent(db),
+            Item::Impl(item) => item.parent(db),
+        })
+    }
+
+    pub fn name(&self, db: &'db dyn salsa::Database) -> Option<Symbol> {
+        Some(match self {
+            Item::Function(item) => item.name(db),
+            Item::Struct(item) => item.name(db),
+            Item::Class(item) => item.name(db),
+            Item::Trait(item) => item.name(db),
+            Item::Enum(item) => item.name(db),
+            Item::Module(item) => item.name(db),
+            Item::Use(_) => return None,
+            Item::Impl(_) => return None,
+        })
+    }
 }
 
 #[salsa::tracked(debug)]
@@ -352,7 +417,15 @@ pub enum ImplTypes<'db> {
     },
 }
 
-//TODO: add parent: Item<'db> field?
+impl<'db> ImplTypes<'db> {
+    pub fn impl_ty(&self) -> TypeExpr<'db> {
+        match self {
+            ImplTypes::Inherent(ty) => *ty,
+            ImplTypes::Trait { impl_ty, .. } => *impl_ty,
+        }
+    }
+}
+
 #[salsa::tracked(debug)]
 pub struct Function<'db> {
     #[returns(copy)]
@@ -373,12 +446,6 @@ pub struct FunctionContents<'db> {
     pub output: Option<TypeExpr<'db>>,
 }
 
-#[derive(salsa::SalsaValue, PartialEq, Clone, Hash, Eq, Debug)]
-pub struct FieldBody<'db> {
-    pub body_map: Arc<BodyMap>,
-    pub body_expr: Expr<'db>,
-}
-
 #[salsa::tracked(debug)]
 pub struct FnBodyParams<'db> {
     #[returns(deref)]
@@ -393,7 +460,7 @@ pub struct FnParam<'db> {
 
 #[derive(PartialEq, Eq, Clone, Copy, Debug, salsa::SalsaValue, Hash)]
 pub enum FnParamKind<'db> {
-    SelfParam,
+    Slf,
     Pat {
         ty: Option<TypeExpr<'db>>,
         pat: Option<Pat<'db>>,
@@ -485,6 +552,18 @@ pub struct Member<'db> {
     pub source: BodyMapSource<'db>,
     #[returns(copy)]
     pub kind: MemberKind<'db>,
+    #[returns(copy)]
+    pub parent: MemberParentItem<'db>,
+    #[returns(copy)]
+    pub index: usize,
+}
+
+#[derive(salsa::SalsaValue, PartialEq, Clone, Copy, Hash, Debug, Eq)]
+pub enum MemberParentItem<'db> {
+    Struct(Struct<'db>),
+    Enum(Enum<'db>),
+    Class(Class<'db>),
+    Trait(Trait<'db>),
 }
 
 #[derive(salsa::SalsaValue, PartialEq, Clone, Copy, Hash, Debug, Eq)]
@@ -607,6 +686,40 @@ impl<'db> Module<'db> {
 }
 
 #[salsa::tracked(debug)]
+pub struct Builtin<'db> {
+    #[returns(copy)]
+    pub kind: BuiltinKind,
+}
+
+impl<'db> Builtin<'db> {
+    pub fn name(self, db: &'db dyn salsa::Database) -> Symbol {
+        Symbol::new(
+            db,
+            match self.kind(db) {
+                BuiltinKind::Any => "any",
+                BuiltinKind::Int => "int",
+                BuiltinKind::Float => "float",
+                BuiltinKind::Bool => "bool",
+                BuiltinKind::String => "string",
+            },
+        )
+    }
+
+    pub fn visibility(self, db: &'db dyn salsa::Database) -> Visibility {
+        Visibility::Public
+    }
+}
+
+#[derive(salsa::SalsaValue, Hash, PartialEq, Eq, Clone, Copy, Debug)]
+pub enum BuiltinKind {
+    Any,
+    Int,
+    Float,
+    Bool,
+    String,
+}
+
+#[salsa::tracked(debug)]
 pub struct ItemTypeExpr<'db> {
     #[returns(copy)]
     pub id: ItemTypeExprId,
@@ -653,6 +766,10 @@ impl<'db> HirNode<'db> for TypeExpr<'db> {
     fn body_map_source(&self, db: &'db dyn salsa::Database) -> BodyMapSource<'db> {
         self.source(db)
     }
+
+    fn path_node_type(&self, _db: &'db dyn salsa::Database) -> PathNodeType {
+        PathNodeType::Type
+    }
 }
 
 impl<'db> TypeExpr<'db> {
@@ -666,12 +783,10 @@ impl<'db> TypeExpr<'db> {
 
 #[derive(salsa::SalsaValue, Hash, PartialEq, Eq, Clone, Copy, Debug)]
 pub enum TypeExprKind<'db> {
-    Any,
     Unit,
     Never,
     SelfTy,
     Tuple(TypeExprList<'db>),
-    Lit(TypeLitKind),
     Path(Path<'db>),
     Dyn(TypeExprList<'db>),
     Nilable(TypeExpr<'db>),
@@ -724,7 +839,6 @@ impl<'db> Path<'db> {
                     PathSegmentKind::Root => Symbol::new(db, "root"),
                     PathSegmentKind::Super => Symbol::new(db, "super"),
                     PathSegmentKind::Slf => Symbol::new(db, "self"),
-                    PathSegmentKind::SelfType => Symbol::new(db, "Self"),
                     PathSegmentKind::Symbol(symbol) => symbol,
                 })
                 .collect_vec()
@@ -751,8 +865,7 @@ pub struct PathSegment<'db> {
 pub enum PathSegmentKind {
     Root,
     Super,
-    Slf,      // self::blabla
-    SelfType, // Self::blabla
+    Slf, // self::blabla
     Symbol(Symbol),
 }
 

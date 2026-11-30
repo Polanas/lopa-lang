@@ -20,7 +20,7 @@ use crate::{
     common::PathNodeType,
     def::{
         self, Symbol, SymbolList,
-        hir::{self, Item},
+        hir::{self, Builtin, Item},
     },
     parsing::{self, AstNode},
 };
@@ -316,6 +316,17 @@ impl<'db> Root {
             .map(|file| (file.path(db).clone(), *file))
             .collect::<_>()
     }
+
+    #[salsa::tracked(returns(ref))]
+    pub fn builtins(self, db: &'db dyn salsa::Database) -> Vec<Builtin<'db>> {
+        vec![
+            Builtin::new(db, hir::BuiltinKind::Any),
+            Builtin::new(db, hir::BuiltinKind::Int),
+            Builtin::new(db, hir::BuiltinKind::Float),
+            Builtin::new(db, hir::BuiltinKind::String),
+            Builtin::new(db, hir::BuiltinKind::Bool),
+        ]
+    }
 }
 
 #[salsa::input]
@@ -360,6 +371,7 @@ impl<'db> hir::Module<'db> {
             hir::ModuleOrigin::Definition { .. } => self.items(db),
         }
     }
+    //TODO: implement privacy properly for nested modules
 
     //All items of a module, including ones not explicitly defined (relevant for root and dir modules)
     #[salsa::tracked(returns(copy))]
@@ -471,26 +483,32 @@ impl<'db> hir::Module<'db> {
     #[salsa::tracked(returns(clone))]
     pub fn diagnostics(self, db: &'db dyn salsa::Database) -> Vec<Diagnostic> {
         let mut diagnostics = vec![];
-        diagnostics.extend(self.resolved_scope(db).diagnostics.clone());
+        diagnostics.extend(self.scope(db).diagnostics.clone());
 
         for item in self.inner_items(db).items(db) {
             match item {
                 hir::Item::Function(item) => {
-                    // let path_map = item.path_map(db, self);
-                    // diagnostics.extend(path_map.diagnostics.clone());
+                    diagnostics.extend(item.type_contents(db).diagnostics.clone());
                 }
-                hir::Item::Struct(_) => {}
-                hir::Item::Enum(_) => {}
-                hir::Item::Use(item) => {
-                    // let path_map = item.path_map(db, self);
-                    // diagnostics.extend(path_map.diagnostics.clone());
+                hir::Item::Struct(item) => {
+                    diagnostics.extend(item.type_contents(db).diagnostics.clone());
                 }
-                hir::Item::Impl(impl_block) => {}
+                hir::Item::Enum(item) => {
+                    diagnostics.extend(item.type_contents(db).diagnostics.clone());
+                }
+                hir::Item::Class(item) => {
+                    diagnostics.extend(item.type_contents(db).diagnostics.clone());
+                }
+                hir::Item::Trait(item) => {
+                    diagnostics.extend(item.type_contents(db).diagnostics.clone());
+                }
+                hir::Item::Impl(item) => {
+                    diagnostics.extend(item.type_contents(db).diagnostics.clone());
+                }
                 hir::Item::Module(item) => {
                     diagnostics.extend(item.diagnostics(db).clone());
                 }
-                hir::Item::Class(class) => {}
-                hir::Item::Trait(_) => {}
+                hir::Item::Use(_) => {}
             }
         }
         diagnostics
@@ -698,12 +716,25 @@ impl<'db> File {
                     range,
                     kind: d.kind,
                 }),
-                DiagnosticLocation::Param { fn_item, param_num } => None,
+                DiagnosticLocation::Param {
+                    fn_item_id,
+                    param_index,
+                } => {
+                    let id = fn_item_id.file.ast_map(db)[fn_item_id];
+                    let node = tree.get(id).and_then(parsing::FnItem::cast)?;
+                    let param = node.params().unwrap().params().nth(param_index).unwrap();
+                    Some(RenderedDiagnostic {
+                        message: d.message,
+                        range: param.0.range(),
+                        kind: d.kind,
+                    })
+                }
             })
             .collect_vec()
     }
 }
 
+#[cfg(test)]
 mod test {
     use std::{path::PathBuf, sync::Arc};
 

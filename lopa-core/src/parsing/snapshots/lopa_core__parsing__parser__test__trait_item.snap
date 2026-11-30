@@ -1,6 +1,6 @@
 ---
 source: lopa-core/src/parsing/parser.rs
-expression: "parse(\"trait MyTrait: Req1 + Req2 + Req3 {\n                    required_field: int;\n                    fn default_func() {}\n                    fn required_func();\n                }\",\n|p| p.trait_item())"
+expression: "parse(\"trait MyTrait: Req1 + Req2 + Req3 {\n                    required_field: int;\n                    fn default_func() {}\n                    fn required_func();\n                }\",\n|p| p.trait_item(0))"
 ---
 TRAIT_ITEM: 0..175 
   TRAIT_KW: 0..5 "trait"
@@ -35,12 +35,10 @@ TRAIT_ITEM: 0..175
       IDENT: 56..70 "required_field"
     COLON: 70..71 ":"
     WHITESPACE: 71..72 
-    LIT_TYPE: 72..75 
-      LIT_TYPE_INT: 72..75 
-        PATH_TYPE: 72..75 
-          PATH: 72..75 
-            PATH_SEGMENT: 72..75 
-              IDENT: 72..75 "int"
+    PATH_TYPE: 72..75 
+      PATH: 72..75 
+        PATH_SEGMENT: 72..75 
+          IDENT: 72..75 "int"
   SEMI: 75..76 ";"
   WHITESPACE: 76..97 
   FN_ITEM: 97..117 
