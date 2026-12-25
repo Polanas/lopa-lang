@@ -1,0 +1,47 @@
+---
+source: lopa-core/src/syntax/parser.rs
+expression: "parse_with_err(\"{\n                    let x = 1;\n                    5\n                    let y = 2;\n                    y\n                }\",\n|p| p.block())"
+---
+BLOCK_EXPR: 0..125 
+  L_BRACE: 0..1 "{"
+  WHITESPACE: 1..22 
+  LET_STMT: 22..32 
+    LET_KW: 22..25 "let"
+    WHITESPACE: 25..26 
+    NAME_PAT: 26..27 
+      NAME: 26..27 
+        IDENT: 26..27 "x"
+    WHITESPACE: 27..28 
+    EQ: 28..29 "="
+    WHITESPACE: 29..30 
+    LIT_EXPR: 30..31 
+      INT: 30..31 "1"
+    SEMI: 31..32 ";"
+  WHITESPACE: 32..53 
+  EXPR_STMT: 53..54 
+    LIT_EXPR: 53..54 
+      INT: 53..54 "5"
+  WHITESPACE: 54..75 
+  LET_STMT: 75..85 
+    LET_KW: 75..78 "let"
+    WHITESPACE: 78..79 
+    NAME_PAT: 79..80 
+      NAME: 79..80 
+        IDENT: 79..80 "y"
+    WHITESPACE: 80..81 
+    EQ: 81..82 "="
+    WHITESPACE: 82..83 
+    LIT_EXPR: 83..84 
+      INT: 83..84 "2"
+    SEMI: 84..85 ";"
+  WHITESPACE: 85..106 
+  EXPR_STMT: 106..107 
+    PATH_EXPR: 106..107 
+      PATH: 106..107 
+        PATH_SEGMENT: 106..107 
+          IDENT: 106..107 "y"
+  WHITESPACE: 107..124 
+  R_BRACE: 124..125 "}"
+
+errors: 
+  ExpectedToken(SEMI), token: let

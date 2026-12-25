@@ -1,0 +1,7 @@
+---
+source: lopa-core/src/syntax/parser.rs
+expression: "parse(\"hey<A,B,C>\", |p| p.expr_path())"
+---
+PATH: 0..3 
+  PATH_SEGMENT: 0..3 
+    IDENT: 0..3 "hey"

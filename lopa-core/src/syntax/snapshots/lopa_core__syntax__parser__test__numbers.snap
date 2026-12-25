@@ -1,0 +1,6 @@
+---
+source: lopa-core/src/syntax/parser.rs
+expression: "parse(\"10.10\", |p| p.expr())"
+---
+LIT_EXPR: 0..5 
+  FLOAT: 0..5 "10.10"

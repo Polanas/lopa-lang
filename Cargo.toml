@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["lopa-core", "lopa-lsp"]
+members = ["lopa-core", "lopa-lsp", "syntree"]
 
 [workspace.dependencies]
 logos = "0.16.0"

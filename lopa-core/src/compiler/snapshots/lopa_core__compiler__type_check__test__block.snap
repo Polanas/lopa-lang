@@ -1,0 +1,9 @@
+---
+source: lopa-core/src/compiler/type_check.rs
+expression: "type_body_contents(\"fn test() {\n                    let x = {\n                        let z = 2;\n                        z\n                    }\n                    let y = { true };\n                }\")"
+---
+pats: 
+  z: Number
+  x: Number
+  y: Bool
+errors:

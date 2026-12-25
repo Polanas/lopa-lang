@@ -1,0 +1,12 @@
+---
+source: lopa-core/src/hir/def_map.rs
+expression: "def_map(\"\n            mod test {\n                struct X {\n                    y: struct Y {}\n                }\n            }\n            \")"
+---
+root: 
+  types: 
+    builtin: builtin,
+    test: root::test,
+root::test: 
+  types: 
+    Y: root::test::Y,
+    X: root::test::X,

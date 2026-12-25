@@ -1,0 +1,13 @@
+---
+source: lopa-core/src/hir/def_map.rs
+expression: "def_map(\"\n                mod a {\n                    pub struct X {}\n                    struct Y {}\n                }\n\n                use a::*;\n                \")"
+---
+root: 
+  types: 
+    builtin: builtin,
+    a: root::a,
+    X: pub root::a::X,
+root::a: 
+  types: 
+    X: pub root::a::X,
+    Y: root::a::Y,

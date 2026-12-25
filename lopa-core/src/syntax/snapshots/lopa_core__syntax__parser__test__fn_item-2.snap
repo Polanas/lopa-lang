@@ -1,0 +1,45 @@
+---
+source: lopa-core/src/syntax/parser.rs
+expression: "parse(\"super fn test() {\n              let x: string = { 10 };\n        }\", |p|\np.fn_item(0))"
+---
+FN_ITEM: 0..65 
+  VISIBILITY: 0..5 
+    SUPER_KW: 0..5 "super"
+  WHITESPACE: 5..6 
+  FN_KW: 6..8 "fn"
+  WHITESPACE: 8..9 
+  NAME: 9..13 
+    IDENT: 9..13 "test"
+  PARAM_LIST: 13..15 
+    L_PAREN: 13..14 "("
+    R_PAREN: 14..15 ")"
+  WHITESPACE: 15..16 
+  BLOCK_EXPR: 16..65 
+    L_BRACE: 16..17 "{"
+    WHITESPACE: 17..32 
+    LET_STMT: 32..55 
+      LET_KW: 32..35 "let"
+      WHITESPACE: 35..36 
+      NAME_PAT: 36..37 
+        NAME: 36..37 
+          IDENT: 36..37 "x"
+      COLON: 37..38 ":"
+      WHITESPACE: 38..39 
+      PATH_TYPE: 39..45 
+        PATH: 39..45 
+          PATH_SEGMENT: 39..45 
+            IDENT: 39..45 "string"
+      WHITESPACE: 45..46 
+      EQ: 46..47 "="
+      WHITESPACE: 47..48 
+      BLOCK_EXPR: 48..54 
+        L_BRACE: 48..49 "{"
+        WHITESPACE: 49..50 
+        EXPR_STMT: 50..52 
+          LIT_EXPR: 50..52 
+            INT: 50..52 "10"
+        WHITESPACE: 52..53 
+        R_BRACE: 53..54 "}"
+      SEMI: 54..55 ";"
+    WHITESPACE: 55..64 
+    R_BRACE: 64..65 "}"

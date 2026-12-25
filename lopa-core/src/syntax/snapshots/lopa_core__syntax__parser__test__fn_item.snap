@@ -1,0 +1,81 @@
+---
+source: lopa-core/src/syntax/parser.rs
+expression: "parse(\"pub fn test(a: int, b: string, @label(indeed_c) c: bool) -> int { stmt; }\",\n|p| p.fn_item(0))"
+---
+FN_ITEM: 0..73 
+  VISIBILITY: 0..3 
+    PUB_KW: 0..3 "pub"
+  WHITESPACE: 3..4 
+  FN_KW: 4..6 "fn"
+  WHITESPACE: 6..7 
+  NAME: 7..11 
+    IDENT: 7..11 "test"
+  PARAM_LIST: 11..56 
+    L_PAREN: 11..12 "("
+    PARAM: 12..18 
+      NAME_PAT: 12..13 
+        NAME: 12..13 
+          IDENT: 12..13 "a"
+      COLON: 13..14 ":"
+      WHITESPACE: 14..15 
+      PATH_TYPE: 15..18 
+        PATH: 15..18 
+          PATH_SEGMENT: 15..18 
+            IDENT: 15..18 "int"
+    COMMA: 18..19 ","
+    WHITESPACE: 19..20 
+    PARAM: 20..29 
+      NAME_PAT: 20..21 
+        NAME: 20..21 
+          IDENT: 20..21 "b"
+      COLON: 21..22 ":"
+      WHITESPACE: 22..23 
+      PATH_TYPE: 23..29 
+        PATH: 23..29 
+          PATH_SEGMENT: 23..29 
+            IDENT: 23..29 "string"
+    COMMA: 29..30 ","
+    WHITESPACE: 30..31 
+    COMPILER_ATTRIB_LIST: 31..47 
+      COMPILER_ATTRIB: 31..47 
+        AT: 31..32 "@"
+        NAME: 32..37 
+          IDENT: 32..37 "label"
+        L_PAREN: 37..38 "("
+        COMPILER_ATTRIB_ITEM: 38..46 
+          NAME_PAT: 38..46 
+            NAME: 38..46 
+              IDENT: 38..46 "indeed_c"
+        R_PAREN: 46..47 ")"
+    WHITESPACE: 47..48 
+    PARAM: 48..55 
+      NAME_PAT: 48..49 
+        NAME: 48..49 
+          IDENT: 48..49 "c"
+      COLON: 49..50 ":"
+      WHITESPACE: 50..51 
+      PATH_TYPE: 51..55 
+        PATH: 51..55 
+          PATH_SEGMENT: 51..55 
+            IDENT: 51..55 "bool"
+    R_PAREN: 55..56 ")"
+  WHITESPACE: 56..57 
+  RETURN_TYPE: 57..63 
+    ARROW: 57..59 "->"
+    WHITESPACE: 59..60 
+    PATH_TYPE: 60..63 
+      PATH: 60..63 
+        PATH_SEGMENT: 60..63 
+          IDENT: 60..63 "int"
+  WHITESPACE: 63..64 
+  BLOCK_EXPR: 64..73 
+    L_BRACE: 64..65 "{"
+    WHITESPACE: 65..66 
+    EXPR_STMT: 66..71 
+      PATH_EXPR: 66..70 
+        PATH: 66..70 
+          PATH_SEGMENT: 66..70 
+            IDENT: 66..70 "stmt"
+      SEMI: 70..71 ";"
+    WHITESPACE: 71..72 
+    R_BRACE: 72..73 "}"

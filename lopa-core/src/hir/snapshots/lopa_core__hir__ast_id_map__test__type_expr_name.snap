@@ -1,0 +1,10 @@
+---
+source: lopa-core/src/hir/ast_id_map.rs
+expression: "ast_id_map_ctx(\"\n            struct test {\n                _0: (int, string)?,\n                _1: dyn MyTrait<T,Y>,\n                _2: (int)?,\n                _3: A::B::C,\n                _5: (),\n                _6: fn(a: int, string) -> bool,\n                _7: Self,\n            }\n                \",\n|m| m.type_expr_names_debug())"
+---
+(int::,string::,)?,
+(int::)?,
+A::B::C::,
+(),
+fn(a:int::,string::,)->bool::,
+Self,

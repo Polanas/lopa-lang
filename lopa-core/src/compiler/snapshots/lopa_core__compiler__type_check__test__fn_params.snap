@@ -1,0 +1,7 @@
+---
+source: lopa-core/src/compiler/type_check.rs
+expression: "type_contents(\"\n                fn test(a: builtin::Number, unknown: yeah) {\n                }\n                \")"
+---
+pats: 
+errors: 
+  could not find `yeah` in this scope

@@ -1,0 +1,25 @@
+---
+source: lopa-core/src/hir/ast_id_map.rs
+expression: "ast_id_map_arena(\"\n                struct x {\n                    fn foo() {}\n                    fn baz() {}\n                }\n                fn foo() {}\n            \",\n|a, tree, src| a.debug_print_arena(tree, src),)"
+---
+[]: ErasedAstId {
+    hash: 0,
+    index: 0,
+    kind: Root,
+}x: ErasedAstId {
+    hash: 8312289520117458465,
+    index: 0,
+    kind: Struct,
+}foo: ErasedAstId {
+    hash: 8825006097860324940,
+    index: 0,
+    kind: Function,
+}baz: ErasedAstId {
+    hash: 11694151212620758492,
+    index: 0,
+    kind: Function,
+}foo: ErasedAstId {
+    hash: 4506850079084802999,
+    index: 0,
+    kind: Function,
+}

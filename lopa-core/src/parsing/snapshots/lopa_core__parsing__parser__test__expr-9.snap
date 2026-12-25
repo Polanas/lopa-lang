@@ -1,6 +1,0 @@
----
-source: lopa-core/src/parsing/parser.rs
-expression: "parse(\"\\\"a string\\\"\", |p| p.expr())"
----
-LIT_EXPR: 0..10 
-  STRING: 0..10 ""a string""

@@ -1,0 +1,6 @@
+---
+source: lopa-core/src/syntax/parser.rs
+expression: "parse(\"some_name\", |p| p.name())"
+---
+NAME: 0..9 
+  IDENT: 0..9 "some_name"

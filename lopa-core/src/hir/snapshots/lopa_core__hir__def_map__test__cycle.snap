@@ -1,0 +1,15 @@
+---
+source: lopa-core/src/hir/def_map.rs
+expression: "def_map(\"\n            mod a {\n                use super::b::*;\n                use X;\n            }\n            mod b {\n                use super::a::*;\n                struct X {}\n            }\n            \")"
+---
+root: 
+  types: 
+    builtin: builtin,
+    a: root::a,
+    b: root::b,
+root::a: 
+  types: 
+    X: root::b::X,
+root::b: 
+  types: 
+    X: root::b::X,

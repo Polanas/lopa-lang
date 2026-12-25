@@ -24,20 +24,17 @@ description = "A memory efficient syntax tree for language developers."
 homepage = "https://github.com/udoprog/syntree"
 documentation = "https://docs.rs/syntree"
 readme = "README.md"
-keywords = [
-    "language",
-    "syntax-tree",
-]
+keywords = ["language", "syntax-tree"]
 categories = ["parsing"]
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/udoprog/syntree"
 
+[dependencies]
+salsa.workspace = true
+
 [package.metadata.docs.rs]
 all-features = true
-rustdoc-args = [
-    "--cfg",
-    "docsrs",
-]
+rustdoc-args = ["--cfg", "docsrs"]
 
 [lib]
 name = "syntree"
@@ -94,8 +91,5 @@ version = "1.0.40"
 
 [features]
 alloc = []
-default = [
-    "alloc",
-    "std",
-]
+default = ["alloc", "std"]
 std = []

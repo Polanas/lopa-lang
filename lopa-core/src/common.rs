@@ -54,9 +54,6 @@ macro_rules! B {
     (/) => {
         $crate::common::BinaryOpKind::Div
     };
-    ("//") => {
-        $crate::common::BinaryOpKind::DivInt
-    };
     (%) => {
         $crate::common::BinaryOpKind::Rem
     };
@@ -111,9 +108,6 @@ macro_rules! B {
     (/=) => {
         $crate::common::BinaryOpKind::DivAssign
     };
-    ("//=") => {
-        $crate::common::BinaryOpKind::DivIntAssign
-    };
     (%=) => {
         $crate::common::BinaryOpKind::RemAssign
     };
@@ -140,7 +134,6 @@ pub enum BinaryOpKind {
     Sub,
     Mul,
     Div,
-    DivInt,
     Rem,
     Or,
     Shl,
@@ -159,7 +152,6 @@ pub enum BinaryOpKind {
     SubAssign,
     MulAssign,
     DivAssign,
-    DivIntAssign,
     RemAssign,
     BitXorAssign,
     BitAndAssign,
@@ -168,38 +160,12 @@ pub enum BinaryOpKind {
     ShrAssign,
 }
 
-#[derive(Debug, PartialEq, Eq, Copy, Clone, Hash)]
-pub enum LuaBinaryOpKind {
-    Add,
-    Sub,
-    Mul,
-    Div,
-    Rem,
-    Or,
-    Greater,
-    GreaterEqual,
-    Less,
-    LessEqual,
-    NotEqual,
-    Equal,
-    And,
-    Concat,
-    Exp,
-}
-
-impl BinaryOpKind {
-    pub fn is_arithmetic(&self) -> bool {
-        matches!(self, B![+] | B![-] | B!["//"] | B![/] | B![*] | B![%])
-    }
-}
-
 impl std::fmt::Display for BinaryOpKind {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             B![+] => write!(f, "+"),
             B![*] => write!(f, "*"),
             B![/] => write!(f, "/"),
-            B!["//"] => write!(f, "//"),
             B![%] => write!(f, "%"),
             B![or] => write!(f, "or"),
             B![<<] => write!(f, "<<"),
@@ -219,7 +185,6 @@ impl std::fmt::Display for BinaryOpKind {
             B![-=] => write!(f, "-="),
             B![*=] => write!(f, "*="),
             B![/=] => write!(f, "/="),
-            B!["//="] => write!(f, "//="),
             B![%=] => write!(f, "%="),
             B![^=] => write!(f, "^="),
             B![&=] => write!(f, "&="),
@@ -259,7 +224,7 @@ impl std::fmt::Display for UnaryOpKind {
 pub enum PathSegmentIdent<'a> {
     Root,
     Super,
-    Slf,      // self::blabla
+    Slf, // self::blabla
     Symbol(&'a str),
 }
 

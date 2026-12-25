@@ -1,0 +1,28 @@
+---
+source: lopa-core/src/syntax/parser.rs
+expression: "parse(\"let vec = Vec<int>();\", |p| p.stmt_let())"
+---
+LET_STMT: 0..21 
+  LET_KW: 0..3 "let"
+  WHITESPACE: 3..4 
+  NAME_PAT: 4..7 
+    NAME: 4..7 
+      IDENT: 4..7 "vec"
+  WHITESPACE: 7..8 
+  EQ: 8..9 "="
+  WHITESPACE: 9..10 
+  CALL_EXPR: 10..20 
+    PATH_EXPR: 10..18 
+      PATH: 10..18 
+        PATH_SEGMENT: 10..18 
+          IDENT: 10..13 "Vec"
+          GENERIC_ARGUMENTS: 13..18 
+            LT: 13..14 "<"
+            PATH_TYPE: 14..17 
+              PATH: 14..17 
+                PATH_SEGMENT: 14..17 
+                  IDENT: 14..17 "int"
+            GT: 17..18 ">"
+    L_PAREN: 18..19 "("
+    R_PAREN: 19..20 ")"
+  SEMI: 20..21 ";"

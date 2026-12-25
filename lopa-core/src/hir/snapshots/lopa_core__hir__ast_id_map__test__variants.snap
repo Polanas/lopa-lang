@@ -1,0 +1,33 @@
+---
+source: lopa-core/src/hir/ast_id_map.rs
+expression: "ast_id_map_arena(\"\n            enum E {\n                A,\n                A,\n                B,\n                B,\n                C,\n            }\n            \",\n|a, tree, src| a.debug_print_arena(tree, src),)"
+---
+[]: ErasedAstId {
+    hash: 0,
+    index: 0,
+    kind: Root,
+}E: ErasedAstId {
+    hash: 4532480080434902158,
+    index: 0,
+    kind: Enum,
+}A: ErasedAstId {
+    hash: 4751540333307206628,
+    index: 0,
+    kind: Variant,
+}A: ErasedAstId {
+    hash: 4751540333307206628,
+    index: 1,
+    kind: Variant,
+}B: ErasedAstId {
+    hash: 15523390803272748468,
+    index: 0,
+    kind: Variant,
+}B: ErasedAstId {
+    hash: 15523390803272748468,
+    index: 1,
+    kind: Variant,
+}C: ErasedAstId {
+    hash: 11147911873493036265,
+    index: 0,
+    kind: Variant,
+}

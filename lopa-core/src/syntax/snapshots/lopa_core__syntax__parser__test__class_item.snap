@@ -1,0 +1,90 @@
+---
+source: lopa-core/src/syntax/parser.rs
+expression: "parse(\"class MyClass: Parent {\n                    foo: Foo = Foo::make(1,2,3);\n                    bar: Bar;\n                    fn make(self) -> Self {}\n                }\n                \",\n|p| p.class_item(0))"
+---
+CLASS_ITEM: 0..165 
+  CLASS_KW: 0..5 "class"
+  WHITESPACE: 5..6 
+  NAME: 6..13 
+    IDENT: 6..13 "MyClass"
+  COLON: 13..14 ":"
+  WHITESPACE: 14..15 
+  PARENT: 15..21 
+    PATH: 15..21 
+      PATH_SEGMENT: 15..21 
+        IDENT: 15..21 "Parent"
+  WHITESPACE: 21..22 
+  L_BRACE: 22..23 "{"
+  WHITESPACE: 23..44 
+  MEMBER: 44..72 
+    FIELD: 44..71 
+      NAME: 44..47 
+        IDENT: 44..47 "foo"
+      COLON: 47..48 ":"
+      WHITESPACE: 48..49 
+      PATH_TYPE: 49..52 
+        PATH: 49..52 
+          PATH_SEGMENT: 49..52 
+            IDENT: 49..52 "Foo"
+      WHITESPACE: 52..53 
+      EQ: 53..54 "="
+      WHITESPACE: 54..55 
+      CALL_EXPR: 55..71 
+        PATH_EXPR: 55..64 
+          PATH: 55..64 
+            PATH_SEGMENT: 55..58 
+              IDENT: 55..58 "Foo"
+            COLON: 58..59 ":"
+            COLON: 59..60 ":"
+            PATH_SEGMENT: 60..64 
+              IDENT: 60..64 "make"
+        L_PAREN: 64..65 "("
+        ARG: 65..66 
+          LIT_EXPR: 65..66 
+            INT: 65..66 "1"
+        COMMA: 66..67 ","
+        ARG: 67..68 
+          LIT_EXPR: 67..68 
+            INT: 67..68 "2"
+        COMMA: 68..69 ","
+        ARG: 69..70 
+          LIT_EXPR: 69..70 
+            INT: 69..70 "3"
+        R_PAREN: 70..71 ")"
+    SEMI: 71..72 ";"
+  WHITESPACE: 72..93 
+  MEMBER: 93..102 
+    FIELD: 93..101 
+      NAME: 93..96 
+        IDENT: 93..96 "bar"
+      COLON: 96..97 ":"
+      WHITESPACE: 97..98 
+      PATH_TYPE: 98..101 
+        PATH: 98..101 
+          PATH_SEGMENT: 98..101 
+            IDENT: 98..101 "Bar"
+    SEMI: 101..102 ";"
+  WHITESPACE: 102..123 
+  MEMBER: 123..147 
+    FN_ITEM: 123..147 
+      FN_KW: 123..125 "fn"
+      WHITESPACE: 125..126 
+      NAME: 126..130 
+        IDENT: 126..130 "make"
+      PARAM_LIST: 130..136 
+        L_PAREN: 130..131 "("
+        PARAM: 131..135 
+          SELF_KW: 131..135 "self"
+        R_PAREN: 135..136 ")"
+      WHITESPACE: 136..137 
+      RETURN_TYPE: 137..144 
+        ARROW: 137..139 "->"
+        WHITESPACE: 139..140 
+        SELF_TYPE: 140..144 
+          SELF_TYPE_KW: 140..144 "Self"
+      WHITESPACE: 144..145 
+      BLOCK_EXPR: 145..147 
+        L_BRACE: 145..146 "{"
+        R_BRACE: 146..147 "}"
+  WHITESPACE: 147..164 
+  R_BRACE: 164..165 "}"

@@ -1,5 +1,0 @@
----
-source: lopa-core/src/parsing/parser.rs
-expression: "parse(\" (Vec::new < 1 )  > ()\", |p| p.expr())"
----
-WHITESPACE: 0..1

@@ -1,0 +1,15 @@
+---
+source: lopa-core/src/hir/def_map.rs
+expression: "def_map(\"\n            mod foo {\n                use super::bar::test;\n            }\n            mod bar {\n                fn test() {}\n            }\n            \")"
+---
+root: 
+  types: 
+    builtin: builtin,
+    foo: root::foo,
+    bar: root::bar,
+root::foo: 
+  values: 
+    test: root::bar::test,
+root::bar: 
+  values: 
+    test: root::bar::test,

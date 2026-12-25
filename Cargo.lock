@@ -1398,6 +1398,7 @@ version = "0.18.0"
 dependencies = [
  "anyhow",
  "codespan-reporting",
+ "salsa",
  "thiserror 1.0.65",
 ]
 

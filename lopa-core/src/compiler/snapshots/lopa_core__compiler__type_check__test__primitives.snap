@@ -1,0 +1,8 @@
+---
+source: lopa-core/src/compiler/type_check.rs
+expression: "type_body_contents(\"\n                fn test() {\n                    func(10, 10);\n                }\n\n                fn func(a: builtin::Number, b: builtin::Bool) { }\n                \")"
+---
+pats: 
+type_exprs: 
+errors: 
+  type mismatch: expected `Bool`, found `Number`

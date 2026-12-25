@@ -1,0 +1,41 @@
+---
+source: lopa-core/src/hir/ast_id_map.rs
+expression: "ast_id_map_arena(\"\n            fn foo()\n            struct X {}\n            mod a {\n                fn foo()\n                struct X {}\n            }\n            mod b {\n                fn foo()\n                struct X {}\n            }\n            \",\n|a, tree, src| a.debug_print_arena(tree, src),)"
+---
+[]: ErasedAstId {
+    hash: 0,
+    index: 0,
+    kind: Root,
+}foo: ErasedAstId {
+    hash: 4506850079084802999,
+    index: 0,
+    kind: Function,
+}X: ErasedAstId {
+    hash: 5391496524395877918,
+    index: 0,
+    kind: Struct,
+}a: ErasedAstId {
+    hash: 8186225505942432243,
+    index: 0,
+    kind: Module,
+}foo: ErasedAstId {
+    hash: 1923256451703545587,
+    index: 0,
+    kind: Function,
+}X: ErasedAstId {
+    hash: 16901871418390430518,
+    index: 0,
+    kind: Struct,
+}b: ErasedAstId {
+    hash: 16993177596579750922,
+    index: 0,
+    kind: Module,
+}foo: ErasedAstId {
+    hash: 12023771941845991998,
+    index: 0,
+    kind: Function,
+}X: ErasedAstId {
+    hash: 3692719564804841305,
+    index: 0,
+    kind: Struct,
+}

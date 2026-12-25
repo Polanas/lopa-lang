@@ -1,0 +1,7 @@
+---
+source: lopa-core/src/compiler/type_check.rs
+expression: "type_body_contents(\"\n                use builtin::op::add;\n\n                fn test() {\n                    add(1,2);\n                }\n                \")"
+---
+pats: 
+type_exprs: 
+errors:

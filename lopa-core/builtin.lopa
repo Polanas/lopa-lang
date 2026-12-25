@@ -1,0 +1,76 @@
+@builtin pub struct Any {}
+@builtin pub struct Never {}
+@builtin pub struct Number {}
+@builtin pub struct Bool {}
+@builtin pub struct String {}
+@builtin pub struct Table {}
+@builtin pub struct Function {}
+
+@builtin pub fn print(value: Any);
+
+pub mod op {
+  use super::{Any, Number};
+
+  @builtin pub fn add(a: Any, b: Any) -> Any;
+  @builtin pub fn sub(a: Any, b: Any) -> Any;
+  @builtin pub fn mult(a: Any, b: Any) -> Any;
+  @builtin pub fn modulo(a: Any, b: Any) -> Any;
+  @builtin pub fn exp(a: Any, b: Any) -> Any;
+
+  @builtin pub fn num_add(a: Number, b: Number) -> Number;
+  @builtin pub fn num_sub(a: Number, b: Number) -> Number;
+  @builtin pub fn num_mult(a: Number, b: Number) -> Number;
+  @builtin pub fn num_modulo(a: Number, b: Number) -> Number;
+  @builtin pub fn num_exp(a: Number, b: Number) -> Number;
+
+  @builtin pub fn concat_op(a: Any, b: Any) -> Any;
+  @builtin pub fn len_op(value: Table) -> Number;
+
+  @builtin pub fn and_op(a: Any, b: Any) -> Any;
+  @builtin pub fn not_op(value: Any) -> Bool;
+  @builtin pub fn or_op(a: Any, b: Any) -> Any;
+
+  @builtin pub fn eq(a: Any, b: Any) -> Bool;
+  @builtin pub fn not_eq(a: Any, b: Any) -> Bool;
+  @builtin pub fn less(a: Any, b: Any) -> Bool;
+  @builtin pub fn greater(a: Any, b: Any) -> Bool;
+  @builtin pub fn less_or_eq(a: Any, b: Any) -> Bool;
+  @builtin pub fn greater_or_eq(a: Any, b: Any) -> Bool;
+}
+
+pub mod table {
+  @builtin pub fn global() -> Table;
+  @builtin pub fn set(t: Table, key: Any, value: Any);
+  @builtin pub fn get(t: Table, key: Any) -> Any;
+  @builtin pub fn set_raw(t: Table, key: Any, value: Any);
+  @builtin pub fn get_raw(t: Table, key: Any) -> Any;
+  @builtin pub fn get_meta(t: Table) -> Table?;
+}
+
+pub mod coroutine {
+
+}
+
+pub mod debug {
+
+}
+
+pub mod math {
+
+}
+
+pub mod ffi {
+
+}
+
+pub mod os {
+
+}
+
+pub mod io {
+
+}
+
+pub mod string {
+
+}

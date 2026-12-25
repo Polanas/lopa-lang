@@ -1,0 +1,6 @@
+---
+source: lopa-core/src/syntax/parser.rs
+expression: "parse(\"A\", |p| p.path_segment(PathKind::Expr))"
+---
+PATH_SEGMENT: 0..1 
+  IDENT: 0..1 "A"

@@ -7,7 +7,11 @@ use std::{
 };
 
 use dashmap::DashMap;
-use lopa_core::{analysis::Analysis, ide::Root, vfs::Vfs};
+use lopa_core::{
+    ide::Analysis,
+    input::{Root, RootOrigin},
+    vfs::{self, Vfs},
+};
 
 use salsa::Setter;
 use tokio::task::{self, AbortHandle};
@@ -29,12 +33,30 @@ pub struct FileData {
 
 impl Backend {
     pub fn new(client: Client) -> Self {
-        Self {
+        let mut backend = Self {
             client,
             analysis: Arc::new(Analysis::default().into()),
             vfs: Arc::new(RwLock::new(Vfs::new())),
             opened_files: Default::default(),
-        }
+        };
+        backend.insert_builtin();
+        backend.insert_builtin();
+        backend
+    }
+
+    fn insert_crate(&mut self) {
+        let db = &mut self.analysis.lock().unwrap().db as &mut dyn salsa::Database;
+        let krate = lopa_core::input::Crate::new(db, vec![]);
+        self.vfs.write().unwrap().set_crate(krate);
+    }
+
+    fn insert_builtin(&mut self) {
+        let db = &mut self.analysis.lock().unwrap().db as &mut dyn salsa::Database;
+        self.vfs.write().unwrap().insert_builtin_file(
+            db,
+            lopa_core::vfs::VfsPath::FileSystem(std::path::Path::new("builtin.lopa").into()),
+            lopa_core::builtin_file_src().to_string(),
+        );
     }
 }
 
@@ -140,8 +162,9 @@ impl LanguageServer for Backend {
             };
 
             for change in params.content_changes.iter() {
-                let range = change.range.map(|r| convert::from_range(&vfs, file, r));
-                vfs.change_content(&mut analysis.db, file, &change.text, range);
+                //TODO: add this back
+                // let range = change.range.map(|r| convert::from_range(&vfs, file, r));
+                // vfs.change_content(&mut analysis.db, file, &change.text, range);
             }
         }
 
@@ -159,16 +182,18 @@ impl LanguageServer for Backend {
 
         self.opened_files.insert(uri.clone(), FileData::default());
         if let Some(root_dir) = Self::find_root(&path) {
-            if vfs.root().is_none() {
+            let db = &mut self.analysis.lock().unwrap().db as &mut dyn salsa::Database;
+            if vfs.fs_root(db).is_none() {
                 let root = Root::new(
-                    &self.analysis.lock().unwrap().db,
+                    db,
                     Default::default(),
-                    root_dir.clone(),
+                    RootOrigin::FileSystem(root_dir.clone()),
+                    vfs.krate.unwrap(),
                 );
-                vfs.set_root(root);
+                vfs.set_fs_root(db, root);
             }
             vfs.insert_file(
-                path.to_path_buf(),
+                vfs::VfsPath::FileSystem(path.to_path_buf()),
                 params.text_document.text,
                 &mut self.analysis.lock().unwrap().db,
             );
@@ -203,7 +228,7 @@ impl Backend {
                 vfs.change_content(db, file, &contents, None);
                 file
             } else {
-                if let Some(file) = vfs.insert_file(path, contents, db) {
+                if let Some(file) = vfs.insert_file(vfs::VfsPath::FileSystem(path), contents, db) {
                     file
                 } else {
                     panic!("no source root"); //FIXME: handle this better
@@ -211,7 +236,7 @@ impl Backend {
             };
             files.push(file);
         }
-        vfs.root().unwrap().set_files(db).to(files);
+        vfs.fs_root(db).unwrap().set_files(db).to(files);
     }
 
     fn find_root(path: &Path) -> Option<PathBuf> {
@@ -242,8 +267,9 @@ impl Backend {
                     let file = vfs.file_by_uri(&uri_clone).expect("TODO: handle");
                     (file, vfs.content_by_file(file))
                 };
-                let diagnostics = analysis.diagnostics(file);
-                convert::to_lsp_diagnostics(content, diagnostics)
+                //TODO: add this back
+                // let diagnostics = analysis.diagnostics(file);
+                // convert::to_lsp_diagnostics(content, diagnostics)
             })
             .unwrap_or_default()
         });
@@ -260,7 +286,8 @@ impl Backend {
             let client = self.client.clone();
             async move {
                 if let Ok(diagnostics) = task.await {
-                    client.publish_diagnostics(uri, diagnostics, None).await;
+                    //TODO: add this back
+                    // client.publish_diagnostics(uri, diagnostics, None).await;
                 } else {
                     //task cancelled, do nothing
                 }

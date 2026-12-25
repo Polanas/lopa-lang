@@ -1,0 +1,7 @@
+---
+source: lopa-core/src/compiler/type_check.rs
+expression: "type_body_contents(\"\n                use builtin::Number;\n                fn test() {\n                    let x: Number = builtin::op::num_add(1,2);\n                }\n                \")"
+---
+pats: 
+  x: Number
+errors:

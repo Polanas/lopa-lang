@@ -1,0 +1,12 @@
+---
+source: lopa-core/src/hir/def_map.rs
+expression: "def_map(\"\n                mod bar {\n                    struct X {}\n                }\n                use bar::X;\n                \")"
+---
+root: 
+  types: 
+    builtin: builtin,
+    bar: root::bar,
+    X: root::bar::X,
+root::bar: 
+  types: 
+    X: root::bar::X,

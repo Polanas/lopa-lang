@@ -1,0 +1,19 @@
+---
+source: lopa-core/src/syntax/parser.rs
+expression: "parse(\"@builtin struct Test {}\", |p| p.file())"
+---
+FILE: 0..23 
+  COMPILER_ATTRIB_LIST: 0..8 
+    COMPILER_ATTRIB: 0..8 
+      AT: 0..1 "@"
+      NAME: 1..8 
+        IDENT: 1..8 "builtin"
+  WHITESPACE: 8..9 
+  STRUCT_ITEM: 9..23 
+    STRUCT_KW: 9..15 "struct"
+    WHITESPACE: 15..16 
+    NAME: 16..20 
+      IDENT: 16..20 "Test"
+    WHITESPACE: 20..21 
+    L_BRACE: 21..22 "{"
+    R_BRACE: 22..23 "}"

@@ -1,0 +1,13 @@
+---
+source: lopa-core/src/compiler/type_check.rs
+expression: "type_body_contents(\"\n                use builtin::Number;\n                fn test() {\n                    let a: Number = 1;\n                    let b: Number? = 1;\n                    let c: Number? = nil;\n                    let d = 1;\n                    let e = nil;\n                    let f = {\n                        let a = 1;\n                        a\n                    };\n                }\n                \")"
+---
+pats: 
+  a: Number
+  b: Number?
+  c: Number?
+  d: Number
+  a: Number
+  f: Number
+errors: 
+  cannot infer the type of `nil`

@@ -87,7 +87,7 @@ macro_rules! implement {
         impl self::sealed::Sealed for $e {}
 
         #[doc = concat!(" [`Pointer`] implementation for `", stringify!($ty), "`.")]
-        #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, salsa::SalsaValue)]
         #[repr(transparent)]
         pub struct $e($non_zero);
 

@@ -1,0 +1,25 @@
+---
+source: lopa-core/src/hir/ast_id_map.rs
+expression: "ast_id_map_arena(\"\n            struct X {\n                f: string;\n                f: string;\n                y: string;\n            }\n            \",\n|a, tree, src| a.debug_print_arena(tree, src),)"
+---
+[]: ErasedAstId {
+    hash: 0,
+    index: 0,
+    kind: Root,
+}X: ErasedAstId {
+    hash: 5391496524395877918,
+    index: 0,
+    kind: Struct,
+}f: ErasedAstId {
+    hash: 2577166540487213059,
+    index: 0,
+    kind: Field,
+}f: ErasedAstId {
+    hash: 2577166540487213059,
+    index: 1,
+    kind: Field,
+}y: ErasedAstId {
+    hash: 5004577993631394227,
+    index: 0,
+    kind: Field,
+}

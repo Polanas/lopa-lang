@@ -1,0 +1,11 @@
+---
+source: lopa-core/src/hir/def_map.rs
+expression: "def_map(\"\n            mod foo {}\n            use root::foo;\n            use root::foo1;\n            \")"
+---
+root: 
+  types: 
+    builtin: builtin,
+    foo: root::foo,
+  dianostic: 
+    unresolved import `foo1`
+root::foo:
