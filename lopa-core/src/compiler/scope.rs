@@ -19,8 +19,7 @@ impl<'db> ExprScopesCtx<'db> {
             block_scopes: Default::default(),
             pattern_scope: Default::default(),
         };
-        let root_scope = scopes.root_scope();
-        scopes.push_block_scope(root_scope);
+        scopes.root_scope();
         scopes
     }
 
@@ -197,12 +196,15 @@ impl<'db> ExprScopesCtx<'db> {
 
     fn root_scope(&mut self) -> ScopeId<'db> {
         if !self.scopes.scopes.is_empty() {
-            return self.scopes.scopes.iter().next().unwrap().0;
+            self.scopes.scopes.iter().next().unwrap().0
+        } else {
+            let scope = self.scopes.scopes.alloc(ScopeData {
+                parent: None,
+                entries: vec![],
+            });
+            self.push_block_scope(scope);
+            scope
         }
-        self.scopes.scopes.alloc(ScopeData {
-            parent: None,
-            entries: vec![],
-        })
     }
 
     fn push_pattern_scope(&mut self) {

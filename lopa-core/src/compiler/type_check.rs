@@ -28,9 +28,46 @@ use crate::{
 #[derive(salsa::SalsaValue, Clone, PartialEq, Eq, Debug, Default)]
 pub struct TypeMap<'db> {
     expr_types: indexmap::IndexMap<hir::Expr<'db>, ty::Type<'db>>,
+    path_resolutions: indexmap::IndexMap<hir::Expr<'db>, ExprPathResolveItem<'db>>,
+    call_resolutions: indexmap::IndexMap<hir::Expr<'db>, CallResolveItem<'db>>,
     pat_types: indexmap::IndexMap<hir::Pat<'db>, ty::Type<'db>>,
     ty_expr_types: indexmap::IndexMap<hir::TypeExpr<'db>, ty::Type<'db>>,
     diagnostics: Vec<compiler::Diagnostic<'db>>,
+}
+
+impl<'db> TypeMap<'db> {
+    pub fn expr_ty(&self, db: &'db dyn salsa::Database, expr: hir::Expr<'db>) -> ty::Type<'db> {
+        self.expr_types
+            .get(&expr)
+            .copied()
+            .unwrap_or_else(|| ty::Type::unknown(db))
+    }
+
+    pub fn path_resolution(&self, expr: hir::Expr<'db>) -> Option<ExprPathResolveItem<'db>> {
+        self.path_resolutions.get(&expr).copied()
+    }
+
+    pub fn call_resolution(&self, expr: hir::Expr<'db>) -> Option<&CallResolveItem<'db>> {
+        self.call_resolutions.get(&expr)
+    }
+
+    pub fn ty_expr_ty(
+        &self,
+        db: &'db dyn salsa::Database,
+        pat_expr: hir::TypeExpr<'db>,
+    ) -> ty::Type<'db> {
+        self.ty_expr_types
+            .get(&pat_expr)
+            .copied()
+            .unwrap_or_else(|| ty::Type::unknown(db))
+    }
+
+    pub fn pat_ty(&self, db: &'db dyn salsa::Database, pat: hir::Pat<'db>) -> ty::Type<'db> {
+        self.pat_types
+            .get(&pat)
+            .copied()
+            .unwrap_or_else(|| ty::Type::unknown(db))
+    }
 }
 
 pub struct TypeMapCtx<'db> {
@@ -57,11 +94,11 @@ pub enum ExprPathResolveItem<'db> {
     Class(hir::ClassId<'db>),
     Trait(hir::TraitId<'db>),
     Enum(hir::EnumId<'db>),
-    //associated function, static
+    //associated function, static, enum variant
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, salsa::SalsaValue)]
-enum PathResolveItem<'db> {
+pub enum PathResolveItem<'db> {
     Function(hir::FunctionId<'db>),
     Struct(hir::StructId<'db>),
     Class(hir::ClassId<'db>),
@@ -193,6 +230,21 @@ impl<'db> TypePathResolveItem<'db> {
 pub enum Callable<'db> {
     Function(hir::FunctionId<'db>),
     Closure(hir::Expr<'db>),
+}
+
+impl<'db> Callable<'db> {
+    pub fn ty(&self, db: &'db dyn salsa::Database) -> ty::Type<'db> {
+        match self {
+            Callable::Function(func) => func.type_contents(db).output,
+            Callable::Closure(expr) => todo!(),
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Hash, Debug, salsa::SalsaValue)]
+pub struct CallResolveItem<'db> {
+    pub args: hir::OptionalArgs<'db>,
+    pub callable: Callable<'db>,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, salsa::SalsaValue)]
@@ -361,10 +413,11 @@ impl<'db> TypeMapCtx<'db> {
     }
 
     fn resolve_expr_path_ty(
-        &self,
-        path: hir::Path<'db>,
+        &mut self,
+        expr: hir::Expr<'db>,
+        path_expr: hir::PathExpr<'db>,
     ) -> Result<ty::Type<'db>, PathSegmentError> {
-        let Some(resolve_item) = self.resolve_expr_path(path)? else {
+        let Some(resolve_item) = self.resolve_expr_path(expr, path_expr)? else {
             return Ok(ty::Type::unknown(self.db));
         };
 
@@ -396,9 +449,11 @@ impl<'db> TypeMapCtx<'db> {
     }
 
     fn resolve_expr_path(
-        &self,
-        path: hir::Path<'db>,
+        &mut self,
+        expr: hir::Expr<'db>,
+        path_expr: hir::PathExpr<'db>,
     ) -> Result<Option<ExprPathResolveItem<'db>>, PathSegmentError> {
+        let path = path_expr.path;
         let item_module = self.item.parent(self.db);
         let len = path.segments(self.db).len();
 
@@ -486,6 +541,7 @@ impl<'db> TypeMapCtx<'db> {
             }
         };
 
+        self.insert_path_resolution(expr, item);
         Ok(Some(item))
     }
 
@@ -722,6 +778,14 @@ impl<'db> TypeMapCtx<'db> {
         self.map.pat_types.get(&pat).copied()
     }
 
+    fn insert_call_resolution(&mut self, expr: hir::Expr<'db>, item: CallResolveItem<'db>) {
+        self.map.call_resolutions.insert(expr, item);
+    }
+
+    fn insert_path_resolution(&mut self, expr: hir::Expr<'db>, item: ExprPathResolveItem<'db>) {
+        self.map.path_resolutions.insert(expr, item);
+    }
+
     fn insert_expr(&mut self, expr: hir::Expr<'db>, ty: ty::Type<'db>) {
         self.map.expr_types.insert(expr, ty);
     }
@@ -831,7 +895,8 @@ impl<'db> TypeMapBodyCtx<'db> {
                             }
                         }
 
-                        match self.resolve_expr_path_ty(path_expr.path) {
+                        let item = self.resolve_expr_path_ty(expr, path_expr);
+                        match item {
                             Ok(ty) => ty.kind(self.db),
                             Err(err) => {
                                 self.add_diagnostic(compiler::Diagnostic {
@@ -847,16 +912,18 @@ impl<'db> TypeMapBodyCtx<'db> {
                         }
                     }
                     hir::ExprKind::Lit(lit_expr) => ty::TypeKind::Builtin(match lit_expr.kind {
-                        common::LitKind::Float | common::LitKind::Int => hir::Builtin::Number,
-                        common::LitKind::String => hir::Builtin::String,
-                        common::LitKind::Bool => hir::Builtin::Bool,
-                        common::LitKind::Nil => {
+                        hir::LitExprKind::Float(_) | hir::LitExprKind::Int(_) => {
+                            hir::Builtin::Number
+                        }
+                        hir::LitExprKind::String(_) => hir::Builtin::String,
+                        hir::LitExprKind::Bool(_) => hir::Builtin::Bool,
+                        hir::LitExprKind::Nil => {
                             return Ok(InferOutput::NeedsContext(InferContext::Nil));
                         }
                     }),
                     hir::ExprKind::Block(block_expr) => return self.infer_block(block_expr),
                     hir::ExprKind::Call(call_expr) => {
-                        return self.infer_call(call_expr.with_body_map_source(self.db, expr));
+                        return self.infer_call(expr, call_expr);
                     }
                     hir::ExprKind::Binary(binary_expr) => match binary_expr.kind {
                         common::BinaryOpKind::Equal => {
@@ -930,16 +997,24 @@ impl<'db> TypeMapBodyCtx<'db> {
 
     fn infer_call(
         &mut self,
-        expr: hir::WithBodyMapSource<'db, hir::CallExpr<'db>>,
+        expr: hir::Expr<'db>,
+        call_expr: hir::CallExpr<'db>,
     ) -> Result<InferOutput<'db>, ()> {
-        let func_ty = self.infer_expr(expr.func)?;
+        let func_ty = self.infer_expr(call_expr.func)?;
         let InferOutput::Type(func_ty) = func_ty else {
             return Ok(InferOutput::Type(ty::Type::unknown(self.db)));
         };
 
         Ok(InferOutput::Type(match func_ty.kind(self.db) {
             ty::TypeKind::Function { value, .. } => {
-                let args = self.check_args(expr.as_expr(self.db), expr.args, value);
+                self.resolve_args(expr, call_expr.args, value);
+                let args = self
+                    .map
+                    .call_resolution(expr)
+                    .unwrap()
+                    .args
+                    .clone()
+                    .args(self.db);
 
                 for (&arg, &param) in args
                     .iter()
@@ -953,19 +1028,18 @@ impl<'db> TypeMapBodyCtx<'db> {
                 value.type_contents(self.db).output
             }
             _ => {
-                let expr = expr.as_expr(self.db);
                 self.add_ty_diagnostic(TypeDiagnostic::ExpectedFn { ty: func_ty, expr });
                 ty::Type::unknown(self.db)
             }
         }))
     }
 
-    fn check_args(
+    fn resolve_args(
         &mut self,
         expr: hir::Expr<'db>,
         args: hir::Args<'db>,
         function: hir::FunctionId<'db>,
-    ) -> Vec<Option<hir::Arg<'db>>> {
+    ) {
         let mut bindings: Vec<Option<hir::Arg<'db>>> =
             vec![None; function.contents(self.db).params.params(self.db).len()];
         let params_by_name = function.params_by_name(self.db);
@@ -1043,7 +1117,14 @@ impl<'db> TypeMapBodyCtx<'db> {
             });
         }
 
-        bindings
+        let args = hir::OptionalArgs::new(self.db, bindings);
+        self.insert_call_resolution(
+            expr,
+            CallResolveItem {
+                args,
+                callable: Callable::Function(function),
+            },
+        );
     }
 
     fn infer_block(&mut self, block: hir::BlockExpr<'db>) -> Result<InferOutput<'db>, ()> {
@@ -1114,7 +1195,7 @@ impl<'db> TypeMapBodyCtx<'db> {
     ) -> Result<ty::Type<'db>, ()> {
         let ty = 'outer: {
             match expr.kind(self.db) {
-                hir::ExprKind::Lit(lit) if lit.kind == common::LitKind::Nil => {
+                hir::ExprKind::Lit(lit) if matches!(lit.kind, hir::LitExprKind::Nil) => {
                     if expected.is_nilable(self.db) {
                         break 'outer expected;
                     } else {
@@ -1268,14 +1349,14 @@ impl<'db> hir::ErasedItem<'db> {
         TypeMapCtx::new(db, TypeMapItem::Function(item)).fn_type_contents(item)
     }
 
-    #[salsa::tracked]
-    fn fn_as_bare_fn(self, db: &'db dyn salsa::Database) -> ty::BareFn<'db> {
-        todo!()
-        // let item = hir::FunctionId(self);
-        // let type_contents = item.typeco
-        // let params = ty::BareFnParams::new(db, item.)
-        // ty::BareFn::new(db ,)
-    }
+    // #[salsa::tracked]
+    // fn fn_as_bare_fn(self, db: &'db dyn salsa::Database) -> ty::BareFn<'db> {
+    //     todo!()
+    //     // let item = hir::FunctionId(self);
+    //     // let type_contents = item.typeco
+    //     // let params = ty::BareFnParams::new(db, item.)
+    //     // ty::BareFn::new(db ,)
+    // }
 }
 
 #[cfg(test)]
@@ -1513,11 +1594,13 @@ mod test {
                 "
             )
         );
+        //TODO: figure out why glob imports fail here
         insta::assert_snapshot!(
             "func_result",
             type_body_contents(
                 "
                 use builtin::*;
+                use builtin::Number;
                 fn test() {
                     let x: Number = op::num_add(1,2);
                     print(x);

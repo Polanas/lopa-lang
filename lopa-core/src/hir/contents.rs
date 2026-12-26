@@ -591,8 +591,13 @@ impl<'db> BodyCtx<'db> {
                 self.alloc_expr(ExprKind::Return(ReturnExpr { expr: inner_expr }), expr)
             }
             syntax::Expr::LitExpr(lit_expr) => {
-                let kind = lit_expr.kind()?;
-                self.alloc_expr(ExprKind::Lit(LitExpr { kind }), expr)
+                let kind = lit_expr.kind(self.source)?;
+                self.alloc_expr(
+                    ExprKind::Lit(LitExpr {
+                        kind: LitExprKind::from_lit_kind(self.db, kind),
+                    }),
+                    expr,
+                )
             }
             syntax::Expr::IfExpr(if_expr) => {
                 let kind = self.if_expr(if_expr)?;

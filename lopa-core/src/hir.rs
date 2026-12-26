@@ -5,7 +5,7 @@ mod def_map;
 mod item_tree;
 mod module_tree;
 
-pub mod ty;
+pub(super) mod ty;
 
 pub use ast_id_map::*;
 pub use body_map::*;
@@ -526,7 +526,7 @@ mod items {
 pub use body_items::*;
 mod body_items {
     use super::*;
-    use crate::common::{BinaryOpKind, LitKind, UnaryOpKind};
+    use crate::common::{self, BinaryOpKind, LitKind, UnaryOpKind};
 
     #[derive(Debug, Clone, Copy, PartialEq, salsa::Supertype, Hash, Eq, salsa::SalsaValue)]
     pub enum BodyItem<'db> {
@@ -594,42 +594,6 @@ mod body_items {
     }
 
     #[derive(PartialEq, Eq, Clone, Copy, Debug, salsa::SalsaValue, Hash)]
-    pub struct WithBodyMapSource<'db, T>
-    where
-        T: 'db,
-    {
-        pub value: T,
-        pub source: BodyMapSource<'db>,
-    }
-
-    impl<'db, T> std::ops::Deref for WithBodyMapSource<'db, T>
-    where
-        T: 'db,
-    {
-        type Target = T;
-
-        fn deref(&self) -> &Self::Target {
-            &self.value
-        }
-    }
-
-    macro_rules! impl_with_body_map_source {
-        ($variant:ident, $($ty:tt)*) => {
-            impl<'db> $($ty)* {
-                pub fn with_body_map_source(self, db: &'db dyn salsa::Database, source_expr: Expr<'db>) -> WithBodyMapSource<'db, Self> {
-                    WithBodyMapSource { value: self, source: source_expr.source(db) }
-                }
-            }
-
-            impl<'db> WithBodyMapSource<'db, $($ty)*> {
-                pub fn as_expr(self, db: &'db dyn salsa::Database) -> Expr<'db> {
-                    Expr::new(db, self.source, ExprKind::$variant(self.value))
-                }
-            }
-        };
-    }
-
-    #[derive(PartialEq, Eq, Clone, Copy, Debug, salsa::SalsaValue, Hash)]
     pub enum ExprKind<'db> {
         Unit,
         Lit(LitExpr),
@@ -658,48 +622,64 @@ mod body_items {
 
     #[derive(PartialEq, Eq, Clone, Copy, Debug, salsa::SalsaValue, Hash)]
     pub struct LitExpr {
-        pub kind: LitKind,
+        pub kind: LitExprKind,
     }
-    impl_with_body_map_source!(Lit, LitExpr);
+
+    #[derive(PartialEq, Eq, Clone, Copy, Debug, salsa::SalsaValue, Hash)]
+    pub enum LitExprKind {
+        Float(ordered_float::OrderedFloat<f64>),
+        Int(i32),
+        Bool(bool),
+        String(Symbol),
+        Nil,
+    }
+
+    impl<'db> LitExprKind {
+        pub fn from_lit_kind(db: &'db dyn salsa::Database, lit_kind: LitKind<'db>) -> Self {
+            match lit_kind {
+                LitKind::Float(float) => {
+                    Self::Float(ordered_float::OrderedFloat(float.parse().unwrap()))
+                }
+                LitKind::Int(int) => Self::Int(int.parse().unwrap()),
+                LitKind::String(string) => Self::String(Symbol::new(db, string)),
+                LitKind::Bool(bool) => Self::Bool(bool.parse().unwrap()),
+                LitKind::Nil => Self::Nil,
+            }
+        }
+    }
 
     #[derive(PartialEq, Eq, Clone, Copy, Debug, salsa::SalsaValue, Hash)]
     pub struct PathExpr<'db> {
         pub path: Path<'db>,
     }
-    impl_with_body_map_source!(Path, PathExpr<'db>);
 
     #[derive(PartialEq, Eq, Clone, Copy, Debug, salsa::SalsaValue, Hash)]
     pub struct ParenExpr<'db> {
         pub expr: Expr<'db>,
     }
-    impl_with_body_map_source!(Paren, ParenExpr<'db>);
 
     #[derive(PartialEq, Eq, Clone, Copy, Debug, salsa::SalsaValue, Hash)]
     pub struct ReturnExpr<'db> {
         pub expr: Expr<'db>,
     }
-    impl_with_body_map_source!(Return, ReturnExpr<'db>);
 
     #[derive(PartialEq, Eq, Clone, Copy, Debug, salsa::SalsaValue, Hash)]
     pub struct AsExpr<'db> {
         pub expr: Expr<'db>,
         pub ty: TypeExpr<'db>,
     }
-    impl_with_body_map_source!(As, AsExpr<'db>);
 
     #[derive(PartialEq, Eq, Clone, Copy, Debug, salsa::SalsaValue, Hash)]
     pub struct IsExpr<'db> {
         pub expr: Expr<'db>,
         pub pat: Pat<'db>,
     }
-    impl_with_body_map_source!(Is, IsExpr<'db>);
 
     #[derive(PartialEq, Eq, Clone, Copy, Debug, salsa::SalsaValue, Hash)]
     pub struct IsNotExpr<'db> {
         pub expr: Expr<'db>,
         pub pat: Pat<'db>,
     }
-    impl_with_body_map_source!(IsNot, IsNotExpr<'db>);
 
     #[derive(PartialEq, Eq, Clone, Copy, Debug, salsa::SalsaValue, Hash)]
     pub struct ClosureExpr<'db> {
@@ -707,14 +687,12 @@ mod body_items {
         pub body: Expr<'db>,
         pub output: Option<TypeExpr<'db>>,
     }
-    impl_with_body_map_source!(Closure, ClosureExpr<'db>);
 
     #[derive(PartialEq, Eq, Clone, Copy, Debug, salsa::SalsaValue, Hash)]
     pub struct FieldExpr<'db> {
         pub name: Symbol,
         pub expr: Expr<'db>,
     }
-    impl_with_body_map_source!(Field, FieldExpr<'db>);
 
     #[derive(PartialEq, Eq, Clone, Copy, Debug, salsa::SalsaValue, Hash)]
     pub struct MethodExpr<'db> {
@@ -723,27 +701,23 @@ mod body_items {
         pub generic_args: GenericArgs<'db>,
         pub args: Args<'db>,
     }
-    impl_with_body_map_source!(Method, MethodExpr<'db>);
 
     #[derive(PartialEq, Eq, Clone, Copy, Debug, salsa::SalsaValue, Hash)]
     pub struct RecordExpr<'db> {
         pub path: Path<'db>,
         pub fields: RecordFields<'db>,
     }
-    impl_with_body_map_source!(Record, RecordExpr<'db>);
 
     #[derive(PartialEq, Eq, Clone, Copy, Debug, salsa::SalsaValue, Hash)]
     pub struct IndexExpr<'db> {
         pub base: Expr<'db>,
         pub index: Expr<'db>,
     }
-    impl_with_body_map_source!(Index, IndexExpr<'db>);
 
     #[derive(PartialEq, Eq, Clone, Copy, Debug, salsa::SalsaValue, Hash)]
     pub struct BlockExpr<'db> {
         pub stmts: StmtList<'db>,
     }
-    impl_with_body_map_source!(Block, BlockExpr<'db>);
 
     #[derive(PartialEq, Eq, Clone, Copy, Debug, salsa::SalsaValue, Hash)]
     pub struct BinaryExpr<'db> {
@@ -751,27 +725,23 @@ mod body_items {
         pub rhs: Expr<'db>,
         pub kind: BinaryOpKind,
     }
-    impl_with_body_map_source!(Binary, BinaryExpr<'db>);
 
     #[derive(PartialEq, Eq, Clone, Copy, Debug, salsa::SalsaValue, Hash)]
     pub struct UnaryExpr<'db> {
         pub expr: Expr<'db>,
         pub kind: UnaryOpKind,
     }
-    impl_with_body_map_source!(Unary, UnaryExpr<'db>);
 
     #[derive(PartialEq, Eq, Clone, Copy, Debug, salsa::SalsaValue, Hash)]
     pub struct LoopExpr<'db> {
         pub block: Expr<'db>,
     }
-    impl_with_body_map_source!(Loop, LoopExpr<'db>);
 
     #[derive(PartialEq, Eq, Clone, Copy, Debug, salsa::SalsaValue, Hash)]
     pub struct WhileExpr<'db> {
         pub cond: Expr<'db>,
         pub block: Expr<'db>,
     }
-    impl_with_body_map_source!(While, WhileExpr<'db>);
 
     #[derive(PartialEq, Eq, Clone, Copy, Debug, salsa::SalsaValue, Hash)]
     pub struct ForExpr<'db> {
@@ -779,20 +749,17 @@ mod body_items {
         pub iterable: Expr<'db>,
         pub block: Expr<'db>,
     }
-    impl_with_body_map_source!(For, ForExpr<'db>);
 
     #[derive(PartialEq, Eq, Clone, Copy, Debug, salsa::SalsaValue, Hash)]
     pub struct CallExpr<'db> {
         pub func: Expr<'db>,
         pub args: Args<'db>,
     }
-    impl_with_body_map_source!(Call, CallExpr<'db>);
 
     #[derive(PartialEq, Eq, Clone, Copy, Debug, salsa::SalsaValue, Hash)]
     pub struct TupleExpr<'db> {
         pub exprs: ExprList<'db>,
     }
-    impl_with_body_map_source!(Tuple, TupleExpr<'db>);
 
     #[derive(PartialEq, Eq, Clone, Copy, Debug, salsa::SalsaValue, Hash)]
     pub enum ElseBranch<'db> {
@@ -809,7 +776,6 @@ mod body_items {
         #[returns(copy)]
         pub else_branch: Option<ElseBranch<'db>>,
     }
-    impl_with_body_map_source!(If, IfExpr<'db>);
 
     #[salsa::tracked(debug)]
     pub struct ExprList<'db> {
@@ -849,6 +815,12 @@ mod body_items {
     pub struct Args<'db> {
         #[returns(deref)]
         pub args: Vec<Arg<'db>>,
+    }
+
+    #[salsa::tracked(debug)]
+    pub struct OptionalArgs<'db> {
+        #[returns(deref)]
+        pub args: Vec<Option<Arg<'db>>>,
     }
 
     #[salsa::tracked(debug)]
@@ -925,6 +897,16 @@ mod body_items {
         pub source: BodyMapSource<'db>,
         #[returns(copy)]
         pub kind: PatKind<'db>,
+    }
+
+    impl<'db> Pat<'db> {
+        pub fn name(&self, db: &'db dyn salsa::Database) -> Option<Symbol> {
+            if let PatKind::Name(name_pat) = self.kind(db) {
+                Some(name_pat.name)
+            } else {
+                None
+            }
+        }
     }
 
     #[salsa::tracked(debug)]

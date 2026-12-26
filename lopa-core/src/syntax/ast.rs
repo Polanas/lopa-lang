@@ -688,13 +688,15 @@ structs! {
             self.syntax().children().find(|n|n.is_empty())
         }
 
-        pub fn kind(&self) -> Option<LitKind> {
-            Some(match self.token()?.kind() {
+        pub fn kind(&self, source: &'a str) -> Option<LitKind> {
+            let token = self.token()?;
+            let text = token.text(source);
+            Some(match token.kind() {
+                Syntax::INT => LitKind::Int(text),
+                Syntax::FLOAT => LitKind::Float(text),
+                Syntax::STRING => LitKind::String(text),
                 T![nil] => LitKind::Nil,
-                Syntax::INT => LitKind::Int,
-                Syntax::FLOAT => LitKind::Float,
-                Syntax::STRING => LitKind::String,
-                T![true] | T![false] => LitKind::Bool,
+                T![true] | T![false] => LitKind::Bool(text),
                 _ => return None,
             })
         }

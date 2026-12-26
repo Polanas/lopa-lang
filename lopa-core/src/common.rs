@@ -1,9 +1,9 @@
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, salsa::SalsaValue)]
-pub enum LitKind {
-    Float,
-    Int,
-    String,
-    Bool,
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LitKind<'a> {
+    Float(&'a str),
+    Int(&'a str),
+    String(&'a str),
+    Bool(&'a str),
     Nil,
 }
 
@@ -17,27 +17,6 @@ pub enum ItemKind {
     Use,
     Class,
     Trait,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, salsa::SalsaValue)]
-pub enum LuaLitKind {
-    Float,
-    Int,
-    String,
-    Bool,
-    Nil,
-}
-
-impl LitKind {
-    pub fn as_str(&self) -> &str {
-        match self {
-            LitKind::Float => "float",
-            LitKind::Int => "int",
-            LitKind::String => "string",
-            LitKind::Bool => "bool",
-            LitKind::Nil => "nil",
-        }
-    }
 }
 
 #[macro_export]
