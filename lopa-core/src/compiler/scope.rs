@@ -4,53 +4,58 @@ use la_arena::{Arena, Idx};
 
 use crate::hir::{self, Expr, Pat, Symbol};
 
-pub struct ExprScopesCtx<'db> {
-    scopes: ExprScopes<'db>,
-    block_scopes: Vec<ScopeId<'db>>,
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ScopeBoundary<'db> {
+    Block(hir::Expr<'db>),
+    Stmt(hir::Stmt<'db>),
+    Static,
+}
+
+pub struct ScopesCtx<'db> {
+    scopes: ScopeMap<'db>,
+    scopes_stack: Vec<(ScopeId<'db>, ScopeBoundary<'db>)>,
     pattern_scope: Option<ScopeId<'db>>,
+    current_block: Option<hir::Expr<'db>>,
+    current_stmt: Option<hir::Stmt<'db>>,
     db: &'db dyn salsa::Database,
 }
 
-impl<'db> ExprScopesCtx<'db> {
+impl<'db> ScopesCtx<'db> {
     fn new(db: &'db dyn salsa::Database) -> Self {
-        let mut scopes = Self {
+        let mut ctx = Self {
             scopes: Default::default(),
             db,
-            block_scopes: Default::default(),
+            scopes_stack: Default::default(),
             pattern_scope: Default::default(),
+            current_block: None,
+            current_stmt: None,
         };
-        scopes.root_scope();
-        scopes
+        let root = ctx.new_scope(None);
+        ctx.scopes_stack.push((root, ScopeBoundary::Static));
+        ctx
     }
 
-    fn finish(self) -> ExprScopes<'db> {
+    fn fn_scopes(mut self, function: hir::FunctionId<'db>) -> ScopeMap<'db> {
+        let body = function.body(self.db);
+        let expr = body.expr.unwrap();
+        self.with_block_boundary(body.expr.unwrap(), |this| {
+            for param in function.body(this.db).params.params(this.db) {
+                match param.kind(this.db) {
+                    hir::FnParamBodyKind::Pat { pat, .. } => {
+                        if let Some(pat) = pat {
+                            this.traverse_pat(pat);
+                        }
+                    }
+                    hir::FnParamBodyKind::Slf => {}
+                }
+            }
+            this.traverse_expr(expr);
+        });
         self.scopes
     }
 
-    fn traverse_params(&mut self, params: hir::FnParamBodyList<'db>) {
-        for param in params.params(self.db) {
-            match param.kind(self.db) {
-                hir::FnParamBodyKind::Pat { pat, .. } => {
-                    if let Some(pat) = pat {
-                        self.traverse_pat(pat);
-                    }
-                }
-                hir::FnParamBodyKind::Slf => {}
-            }
-        }
-    }
-
-    fn traverse(mut self, expr: hir::Expr<'db>) -> ExprScopes<'db> {
-        if let hir::ExprKind::Block(hir::BlockExpr { stmts }) = expr.kind(self.db) {
-            self.traverse_block(stmts);
-            self.finish()
-        } else {
-            panic!("expected block expression");
-        }
-    }
-
     fn traverse_expr(&mut self, expr: hir::Expr<'db>) {
-        self.scopes.scope_by_expr.insert(expr, self.pattern_scope());
+        self.scopes.scope_by_expr.insert(expr, self.scope());
         match expr.kind(self.db) {
             hir::ExprKind::Unit
             | hir::ExprKind::Lit(_)
@@ -68,12 +73,10 @@ impl<'db> ExprScopesCtx<'db> {
                 self.traverse_pat(pat);
             }
             hir::ExprKind::Closure(hir::ClosureExpr { params, body, .. }) => {
-                self.with_block_scope(|this| {
-                    for param in params.params(this.db).iter() {
-                        this.traverse_pat(param.pat(this.db));
-                    }
-                    this.traverse_expr(body);
-                });
+                for param in params.params(self.db).iter() {
+                    self.traverse_pat(param.pat(self.db));
+                }
+                self.traverse_expr(body);
             }
             hir::ExprKind::Field(hir::FieldExpr { expr, .. }) => {
                 self.traverse_expr(expr);
@@ -107,9 +110,7 @@ impl<'db> ExprScopesCtx<'db> {
                 }
             }
             hir::ExprKind::Block(hir::BlockExpr { stmts }) => {
-                self.with_block_scope(|this| {
-                    this.traverse_block(stmts);
-                });
+                self.with_block_boundary(expr, |this| this.traverse_block(stmts));
             }
             hir::ExprKind::Paren(hir::ParenExpr { expr }) => {
                 self.traverse_expr(expr);
@@ -165,7 +166,6 @@ impl<'db> ExprScopesCtx<'db> {
         match stmt.kind(self.db) {
             hir::StmtKind::Let { pat, expr, .. } => {
                 self.traverse_expr(expr);
-                self.push_pattern_scope();
                 self.traverse_pat(pat);
             }
             hir::StmtKind::Expr { expr, .. } => {
@@ -177,11 +177,13 @@ impl<'db> ExprScopesCtx<'db> {
     fn traverse_pat(&mut self, pat: hir::Pat<'db>) {
         match pat.kind(self.db) {
             hir::PatKind::Name(name_pat) => {
-                let scope = self.pattern_scope();
-                self.scopes.scopes[scope].entries.push(ScopeEntry {
-                    name: name_pat.name,
-                    pat,
-                });
+                self.push_scope_name(
+                    ScopeEntry {
+                        name: name_pat.name,
+                        pat,
+                    },
+                    self.block_boundary(),
+                );
             }
             hir::PatKind::Wildcard => {}
             hir::PatKind::Path(_) => {}
@@ -194,88 +196,79 @@ impl<'db> ExprScopesCtx<'db> {
         }
     }
 
-    fn root_scope(&mut self) -> ScopeId<'db> {
-        if !self.scopes.scopes.is_empty() {
-            self.scopes.scopes.iter().next().unwrap().0
-        } else {
-            let scope = self.scopes.scopes.alloc(ScopeData {
-                parent: None,
-                entries: vec![],
-            });
-            self.push_block_scope(scope);
-            scope
-        }
+    fn with_block_boundary<R>(
+        &mut self,
+        expr: hir::Expr<'db>,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let block = self.current_block.replace(expr);
+        let r = f(self);
+        self.pop_scopes(expr);
+        self.current_block = block;
+        r
     }
 
-    fn push_pattern_scope(&mut self) {
-        self.pattern_scope = Some(self.new_scope(self.pattern_scope()));
+    fn pop_scopes(&mut self, expr: Expr<'db>) {
+        self.scopes_stack.truncate(
+            self.scopes_stack.len()
+                - self
+                    .scopes_stack
+                    .iter()
+                    .rev()
+                    .take_while(|&&(_, b)| b == ScopeBoundary::Block(expr))
+                    .count(),
+        );
     }
 
-    fn pattern_scope(&self) -> ScopeId<'db> {
-        self.pattern_scope.unwrap()
+    fn push_scope_name(&mut self, entry: ScopeEntry<'db>, boundary: ScopeBoundary<'db>) {
+        let scope = self.new_scope(Some(entry));
+        self.scopes_stack.push((scope, boundary));
     }
 
-    fn with_block_scope(&mut self, f: impl FnOnce(&mut Self)) {
-        let scope = self.new_scope(self.block_scope());
-        self.push_block_scope(scope);
-        f(self);
-        self.pop_block_scope();
+    fn new_scope(&mut self, entry: Option<ScopeEntry<'db>>) -> ScopeId<'db> {
+        self.scopes.scopes.alloc(match entry {
+            Some(entry) => Scope::from_parent(self.scope(), entry),
+            None => Scope::default(),
+        })
     }
 
-    fn push_block_scope(&mut self, scope: ScopeId<'db>) -> ScopeId<'db> {
-        self.block_scopes.push(scope);
-        self.pattern_scope = Some(self.block_scope());
-        scope
+    fn scope(&self) -> ScopeId<'db> {
+        self.scopes_stack.last().unwrap().0
     }
 
-    fn pop_block_scope(&mut self) {
-        self.block_scopes.pop();
-        self.pattern_scope = Some(self.block_scope());
+    fn stmt_boundary(&self) -> ScopeBoundary<'db> {
+        ScopeBoundary::Stmt(self.current_stmt.unwrap())
     }
 
-    fn block_scope(&self) -> ScopeId<'db> {
-        *self.block_scopes.last().unwrap()
-    }
-
-    fn new_scope(&mut self, parent: ScopeId<'db>) -> ScopeId<'db> {
-        self.scopes.scopes.alloc(ScopeData::from_parent(parent))
+    fn block_boundary(&self) -> ScopeBoundary<'db> {
+        ScopeBoundary::Block(self.current_block.unwrap())
     }
 }
 
 impl<'db> hir::FunctionId<'db> {
-    pub fn expr_scopes(self, db: &'db dyn salsa::Database) -> &'db ExprScopes<'db> {
-        self.0.fn_expr_scopes(db)
+    pub fn scope_map(self, db: &'db dyn salsa::Database) -> Option<&'db ScopeMap<'db>> {
+        self.0.fn_expr_scopes(db).as_ref()
     }
 }
 
 #[salsa::tracked]
 impl<'db> hir::ErasedItem<'db> {
     #[salsa::tracked(returns(ref))]
-    fn fn_expr_scopes(self, db: &'db dyn salsa::Database) -> ExprScopes<'db> {
-        let mut ctx = ExprScopesCtx::new(db);
+    fn fn_expr_scopes(self, db: &'db dyn salsa::Database) -> Option<ScopeMap<'db>> {
         let id = hir::FunctionId(self);
         let body = id.body(db);
-
-        ctx.traverse_params(body.params);
-        if let Some(expr) = body.expr {
-            ctx.traverse(expr)
-        } else {
-            ctx.finish()
-        }
+        body.expr?;
+        Some(ScopesCtx::new(db).fn_scopes(id))
     }
 }
 
 #[derive(Debug, PartialEq, Eq, Default, salsa::SalsaValue, Clone)]
-pub struct ExprScopes<'db> {
-    scopes: Arena<ScopeData<'db>>,
+pub struct ScopeMap<'db> {
+    scopes: Arena<Scope<'db>>,
     scope_by_expr: HashMap<Expr<'db>, ScopeId<'db>>,
 }
 
-impl<'db> ExprScopes<'db> {
-    pub fn entries(&self, scope: ScopeId<'db>) -> &[ScopeEntry<'db>] {
-        &self.scopes[scope].entries
-    }
-
+impl<'db> ScopeMap<'db> {
     fn root_scope(&self) -> ScopeId<'db> {
         self.scopes.iter().next().unwrap().0
     }
@@ -284,20 +277,20 @@ impl<'db> ExprScopes<'db> {
         self.scope_by_expr.get(&expr).copied()
     }
 
-    pub fn scope_chain(&self, scope: Option<ScopeId<'db>>) -> impl Iterator<Item = ScopeId<'db>> {
-        std::iter::successors(scope, move |&scope| self.scopes[scope].parent)
+    pub fn scope_chain(&self, scope: ScopeId<'db>) -> impl Iterator<Item = ScopeEntry<'db>> {
+        std::iter::successors(Some(scope), move |&scope| self.scopes[scope].parent)
+            .filter_map(|s| self.scopes[s].entry)
     }
 
     pub fn resolve_name_in_scope(
         &self,
         scope: ScopeId<'db>,
         name: Symbol,
-    ) -> Option<&ScopeEntry<'db>> {
-        self.scope_chain(Some(scope))
-            .find_map(|scope| self.entries(scope).iter().rev().find(|it| it.name == name))
+    ) -> Option<ScopeEntry<'db>> {
+        self.scope_chain(scope).find(|entry| entry.name == name)
     }
 
-    pub fn resolve_name(&self, expr: Expr<'db>, name: Symbol) -> Option<&ScopeEntry<'db>> {
+    pub fn resolve_name(&self, expr: Expr<'db>, name: Symbol) -> Option<ScopeEntry<'db>> {
         let scope = self.scope_for_expr(expr)?;
         self.resolve_name_in_scope(scope, name)
     }
@@ -305,54 +298,47 @@ impl<'db> ExprScopes<'db> {
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy, salsa::SalsaValue)]
 pub struct ScopeEntry<'db> {
-    name: Symbol,
-    pat: Pat<'db>,
+    pub name: Symbol,
+    pub pat: Pat<'db>,
 }
 
-impl<'db> ScopeEntry<'db> {
-    pub fn name(&self) -> Symbol {
-        self.name
-    }
+pub type ScopeId<'db> = Idx<Scope<'db>>;
 
-    pub fn pat(&self) -> Pat<'db> {
-        self.pat
-    }
-}
-
-pub type ScopeId<'db> = Idx<ScopeData<'db>>;
-
-#[derive(Debug, PartialEq, Eq, salsa::SalsaValue, Clone)]
-pub struct ScopeData<'db> {
+#[derive(Debug, PartialEq, Eq, salsa::SalsaValue, Clone, Default)]
+pub struct Scope<'db> {
     parent: Option<ScopeId<'db>>,
-    entries: Vec<ScopeEntry<'db>>,
+    entry: Option<ScopeEntry<'db>>,
 }
 
-impl<'db> ScopeData<'db> {
-    fn from_parent(parent: ScopeId<'db>) -> Self {
+impl<'db> Scope<'db> {
+    fn from_parent(parent: ScopeId<'db>, entry: ScopeEntry<'db>) -> Self {
         Self {
             parent: Some(parent),
-            entries: Default::default(),
+            entry: Some(entry),
         }
     }
 }
 
 #[cfg(test)]
 mod test {
-    use itertools::Itertools;
-
     use crate::{hir::Item, test_helper::test_db};
 
     use super::*;
 
-    fn stringify_scopes<'db>(db: &'db dyn salsa::Database, scopes: &'db ExprScopes<'db>) -> String {
+    #[ctor::ctor]
+    fn init_panic_hook() {
+        better_panic::install();
+    }
+
+    fn stringify_scopes<'db>(db: &'db dyn salsa::Database, scopes: &'db ScopeMap<'db>) -> String {
         struct PrintCtx<'db> {
             db: &'db dyn salsa::Database,
-            scopes: &'db ExprScopes<'db>,
+            scopes: &'db ScopeMap<'db>,
             output: String,
             depth: u32,
         }
         impl<'db> PrintCtx<'db> {
-            fn new(db: &'db dyn salsa::Database, scopes: &'db ExprScopes<'db>) -> Self {
+            fn new(db: &'db dyn salsa::Database, scopes: &'db ScopeMap<'db>) -> Self {
                 Self {
                     db,
                     scopes,
@@ -361,7 +347,7 @@ mod test {
                 }
             }
 
-            fn visit_scopes(&mut self, mut f: impl FnMut(&mut PrintCtx<'db>, &'db ScopeData<'db>)) {
+            fn visit_scopes(&mut self, mut f: impl FnMut(&mut PrintCtx<'db>, &'db Scope<'db>)) {
                 let mut ancestors = vec![];
 
                 for (scope_id, scope) in self.scopes.scopes.iter() {
@@ -385,14 +371,13 @@ mod test {
                 });
             }
 
-            fn print_scope(&mut self, scope: &'db ScopeData<'db>) {
+            fn print_scope(&mut self, scope: &'db Scope<'db>) {
                 let names = format!(
                     "[{}]",
                     scope
-                        .entries
-                        .iter()
+                        .entry
                         .map(|e| e.name.value(self.db))
-                        .join(", ")
+                        .unwrap_or_else(|| "")
                 );
                 self.print_line(&names);
             }
@@ -427,7 +412,7 @@ mod test {
             .unwrap();
 
         salsa::attach(&test_db.db, || {
-            stringify_scopes(&test_db.db, func.expr_scopes(&test_db.db))
+            stringify_scopes(&test_db.db, func.scope_map(&test_db.db).unwrap())
         })
     }
 
@@ -457,6 +442,19 @@ mod test {
                 fn test() {
                     let b = 1;
                     let b = 2;
+                }
+                "
+            )
+        );
+        insta::assert_snapshot!(
+            "hierarchy",
+            scopes(
+                "
+                fn test() {
+                    let y = true;
+                    {
+                        let y = y;
+                    }
                 }
                 "
             )

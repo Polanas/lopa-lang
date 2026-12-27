@@ -1,0 +1,7 @@
+---
+source: lopa-core/src/compiler/scope.rs
+expression: "scopes(\"\n                fn test() {\n                    let y = true;\n                    {\n                        let y = y;\n                    }\n                }\n                \")"
+---
+[]
+  [y]
+    [y]

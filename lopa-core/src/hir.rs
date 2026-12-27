@@ -225,6 +225,10 @@ mod items {
         pub fn visibility(self, db: &'db dyn salsa::Database) -> Visibility {
             self.contents(db).visibility
         }
+
+        pub fn has_body(self, db: &'db dyn salsa::Database) -> bool {
+            self.body(db).expr.is_some()
+        }
     }
 
     impl<'db> UseId<'db> {
@@ -420,12 +424,23 @@ mod items {
     impl<'db> ItemContainer<'db> {
         pub fn container(&self, db: &'db dyn salsa::Database) -> Option<Self> {
             Some(match self {
-                ItemContainer::Module(module) => return module.container(db),
+                ItemContainer::Module(item) => return item.container(db),
                 ItemContainer::Class(item) => item.container(db),
                 ItemContainer::Enum(item) => item.container(db),
                 ItemContainer::Struct(item) => item.container(db),
                 ItemContainer::Trait(item) => item.container(db),
                 ItemContainer::Impl(item) => item.container(db),
+            })
+        }
+
+        pub fn body_map(&self, db: &'db dyn salsa::Database) -> Option<&'db BodyMap<'db>> {
+            Some(match self {
+                ItemContainer::Module(_) => return None,
+                ItemContainer::Class(item) => &item.contents(db).map,
+                ItemContainer::Enum(item) => &item.contents(db).map,
+                ItemContainer::Struct(item) => &item.contents(db).map,
+                ItemContainer::Trait(item) => &item.contents(db).map,
+                ItemContainer::Impl(item) => &item.contents(db).map,
             })
         }
     }
@@ -443,17 +458,18 @@ mod items {
     }
 
     impl<'db> BodyMapSource<'db> {
-        // pub fn body_map(&self, db: &'db dyn salsa::Database) -> &BodyMap<'db> {
-        //     match self {
-        //         BodyMapSource::Function(item) => &item.contents(db).body_map,
-        //         BodyMapSource::Struct(item) => &item.contents(db).body_map,
-        //         BodyMapSource::Enum(item) => &item.contents(db).body_map,
-        //         BodyMapSource::Impl(item) => &item.contents(db).body_map,
-        //         BodyMapSource::Class(item) => &item.contents(db).body_map,
-        //         BodyMapSource::Trait(item) => &item.contents(db).body_map,
-        //         BodyMapSource::UseItem(item) => &item.contents(db).body_map,
-        //     }
-        // }
+        pub fn body_map(&self, db: &'db dyn salsa::Database) -> Option<&'db BodyMap<'db>> {
+            Some(match self {
+                BodyMapSource::Function(item) => &item.contents(db).map,
+                BodyMapSource::Struct(item) => &item.contents(db).map,
+                BodyMapSource::Enum(item) => &item.contents(db).map,
+                BodyMapSource::Impl(item) => &item.contents(db).map,
+                BodyMapSource::Class(item) => &item.contents(db).map,
+                BodyMapSource::Trait(item) => &item.contents(db).map,
+                BodyMapSource::UseItem(item) => &item.contents(db).map,
+                BodyMapSource::Field(item) => return item.container(db).body_map(db),
+            })
+        }
     }
 
     #[salsa::tracked(debug)]
@@ -526,7 +542,7 @@ mod items {
 pub use body_items::*;
 mod body_items {
     use super::*;
-    use crate::common::{self, BinaryOpKind, LitKind, UnaryOpKind};
+    use crate::common::{BinaryOpKind, LitKind, UnaryOpKind};
 
     #[derive(Debug, Clone, Copy, PartialEq, salsa::Supertype, Hash, Eq, salsa::SalsaValue)]
     pub enum BodyItem<'db> {

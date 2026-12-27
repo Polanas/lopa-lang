@@ -1,0 +1,12 @@
+---
+source: lopa-core/src/compiler/mir.rs
+expression: "mir_body(r#\"\n                fn test() {\n                    func(1, true, \"hi\");\n                    func(c: \"bye\", b: false, a: 0);\n                    let result= func(a: 2)\n                }\n\n                fn func(a: builtin::Number, b: builtin::Bool?, c: builtin::String = \"hello\") -> 10 {\n\n                }\n                \"#)"
+---
+{
+  let _0: () = root::func(1, true, "hi");
+  _0;
+  let _1: () = root::func(0, false, "bye");
+  _1;
+  let _2: () = root::func(2, nil, nil);
+  let result: () = _2;
+}

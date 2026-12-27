@@ -68,6 +68,10 @@ impl<'db> TypeMap<'db> {
             .copied()
             .unwrap_or_else(|| ty::Type::unknown(db))
     }
+
+    pub fn diagnostics(&self) -> &[compiler::Diagnostic<'db>] {
+        &self.diagnostics
+    }
 }
 
 pub struct TypeMapCtx<'db> {
@@ -819,9 +823,9 @@ impl<'db> TypeMapItem<'db> {
 }
 
 impl<'db> TypeMapItem<'db> {
-    fn scope(&self, db: &'db dyn salsa::Database) -> &compiler::ExprScopes<'db> {
+    fn scope(&self, db: &'db dyn salsa::Database) -> &compiler::ScopeMap<'db> {
         match self {
-            TypeMapItem::Function(item) => item.expr_scopes(db),
+            TypeMapItem::Function(item) => item.scope_map(db).unwrap(),
         }
     }
 }
@@ -887,7 +891,7 @@ impl<'db> TypeMapBodyCtx<'db> {
                                 .item
                                 .scope(self.db)
                                 .resolve_name(expr, name)
-                                .and_then(|e| self.pat_ty(e.pat()))
+                                .and_then(|e| self.pat_ty(e.pat))
                             {
                                 break 'outer InferOutput::Type(
                                     pat_ty.kind(self.db).to_type(self.db),
@@ -969,7 +973,7 @@ impl<'db> TypeMapBodyCtx<'db> {
             .item
             .scope(self.db)
             .resolve_name(lhs, name)
-            .map(|e| e.pat())
+            .map(|e| e.pat)
         else {
             self.add_ty_diagnostic(TypeDiagnostic::LocalNotFound { expr: lhs, name });
 
@@ -1590,8 +1594,24 @@ mod test {
 
                     let mut d = 1;
                     let d: () = (d = 2);
+
+                    let e = 1;
+                    let e = e;
                 }
                 "
+            )
+        );
+        insta::assert_snapshot!(
+            "scope_hierarchy",
+            type_body_contents(
+                "
+            fn test() {
+                let y = true;
+                {
+                    let y = y;
+                }
+            }
+            "
             )
         );
         //TODO: figure out why glob imports fail here
@@ -1600,10 +1620,15 @@ mod test {
             type_body_contents(
                 "
                 use builtin::*;
-                use builtin::Number;
+                use builtin::{Number, Bool};
                 fn test() {
-                    let x: Number = op::num_add(1,2);
-                    print(x);
+                    let s = example(
+                        foo: true,
+                    );
+                }
+
+                fn example(foo: Bool = true, bar: Bool = false) -> builtin::String {
+
                 }
                 "
             )

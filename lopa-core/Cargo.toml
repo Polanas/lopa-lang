@@ -22,3 +22,5 @@ ordered-float = "5.5.1"
 
 [dev-dependencies]
 insta.workspace = true
+better-panic = "0.3"
+ctor = "0.4"

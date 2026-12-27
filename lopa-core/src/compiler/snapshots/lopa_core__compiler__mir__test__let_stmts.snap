@@ -1,0 +1,9 @@
+---
+source: lopa-core/src/compiler/mir.rs
+expression: "mir_body(\"\n                fn test() {\n                    let y = true;\n                    {\n                        let y = y;\n                    }\n                    let z = y;\n                }\n                \")"
+---
+{
+  let y: Bool = true;
+  let y: Bool = y;
+  let z: Bool = y;
+}
