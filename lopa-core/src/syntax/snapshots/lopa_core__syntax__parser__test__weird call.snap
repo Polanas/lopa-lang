@@ -1,0 +1,9 @@
+---
+source: lopa-core/src/syntax/parser.rs
+expression: "parse(\"5()\", |p| p.expr())"
+---
+CALL_EXPR: 0..3 
+  LIT_EXPR: 0..1 
+    INT: 0..1 "5"
+  L_PAREN: 1..2 "("
+  R_PAREN: 2..3 ")"

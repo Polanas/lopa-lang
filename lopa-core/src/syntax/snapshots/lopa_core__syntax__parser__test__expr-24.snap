@@ -1,26 +1,31 @@
 ---
 source: lopa-core/src/syntax/parser.rs
-expression: "parse(\"std::Vec<int>::make()\", |p| p.expr())"
+expression: "parse(\"std::Vec::make<1 + 2>()\", |p| p.expr())"
 ---
-CALL_EXPR: 0..21 
-  PATH_EXPR: 0..19 
-    PATH: 0..19 
-      PATH_SEGMENT: 0..3 
-        IDENT: 0..3 "std"
-      COLON: 3..4 ":"
-      COLON: 4..5 ":"
-      PATH_SEGMENT: 5..13 
-        IDENT: 5..8 "Vec"
-        GENERIC_ARGUMENTS: 8..13 
-          LT: 8..9 "<"
-          PATH_TYPE: 9..12 
-            PATH: 9..12 
-              PATH_SEGMENT: 9..12 
-                IDENT: 9..12 "int"
-          GT: 12..13 ">"
-      COLON: 13..14 ":"
-      COLON: 14..15 ":"
-      PATH_SEGMENT: 15..19 
-        IDENT: 15..19 "make"
-  L_PAREN: 19..20 "("
-  R_PAREN: 20..21 ")"
+BINARY_EXPR: 0..23 
+  BINARY_EXPR: 0..20 
+    PATH_EXPR: 0..14 
+      PATH: 0..14 
+        PATH_SEGMENT: 0..3 
+          IDENT: 0..3 "std"
+        COLON: 3..4 ":"
+        COLON: 4..5 ":"
+        PATH_SEGMENT: 5..8 
+          IDENT: 5..8 "Vec"
+        COLON: 8..9 ":"
+        COLON: 9..10 ":"
+        PATH_SEGMENT: 10..14 
+          IDENT: 10..14 "make"
+    LT: 14..15 "<"
+    BINARY_EXPR: 15..20 
+      LIT_EXPR: 15..16 
+        INT: 15..16 "1"
+      WHITESPACE: 16..17 
+      PLUS: 17..18 "+"
+      WHITESPACE: 18..19 
+      LIT_EXPR: 19..20 
+        INT: 19..20 "2"
+  GT: 20..21 ">"
+  UNIT_EXPR: 21..23 
+    L_PAREN: 21..22 "("
+    R_PAREN: 22..23 ")"

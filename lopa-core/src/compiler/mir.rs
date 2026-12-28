@@ -13,7 +13,7 @@ pub struct FunctionMirContents<'db> {
     stmts: Vec<StmtId<'db>>,
 }
 
-pub struct BodyMapCtx<'db, 'a> {
+struct BodyMapCtx<'db, 'a> {
     db: &'db dyn salsa::Database,
     map: MirBodyMap<'db>,
     type_map: &'a compiler::TypeMap<'db>,
@@ -539,7 +539,7 @@ mod test {
                 r#"
                 fn test() {
                     func(1, true, "hi");
-                    func(c: "bye", b: false, a: 0);
+                    func(c: "bye", b: false,  0);
                     let result= func(a: 2)
                 }
 

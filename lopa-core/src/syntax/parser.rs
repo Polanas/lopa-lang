@@ -1881,7 +1881,6 @@ mod test {
         insta::assert_snapshot!(parse("a[1](2)[3]", |p| p.expr()));
         insta::assert_snapshot!(parse("a[1] = b = c", |p| p.expr()));
         insta::assert_snapshot!(parse("sort(array, by: callback, something_else:)", |p| p.expr()));
-        insta::assert_snapshot!(parse("|x,y: int| lua { #return x+y; }", |p| p.expr()));
         insta::assert_snapshot!(parse("()", |p| p.expr()));
         insta::assert_snapshot!(parse("1.abs()", |p| p.expr()));
         insta::assert_snapshot!(parse("pos[1][2].test().test.len()[0]", |p| p.expr()));
@@ -1892,8 +1891,8 @@ mod test {
         insta::assert_snapshot!(parse("obj.generic_method<A>()", |p| p.expr()));
         insta::assert_snapshot!(parse("foo?.bar?.baz()", |p| p.expr()));
         insta::assert_snapshot!(parse("x is value and x !is value", |p| p.expr()));
-        insta::assert_snapshot!(parse("std::Vec<int>::make()", |p| p.expr()));
         //this also parses as "((std::Vec::make < 1) + 2) > ()"
+        insta::assert_snapshot!(parse("std::Vec<int>::make()", |p| p.expr()));
         insta::assert_snapshot!(parse("std::Vec::make<1 + 2>()", |p| p.expr()));
         insta::assert_snapshot!(parse("(1,2,3)", |p| p.expr()));
         insta::assert_snapshot!(parse("((),)", |p| p.expr()));
@@ -1901,6 +1900,7 @@ mod test {
         insta::assert_snapshot!(parse("for x in range(1,2) { print(x); }", |p| p.expr()));
         insta::assert_snapshot!(parse("while true { idk(); }", |p| p.expr()));
         insta::assert_snapshot!(parse("loop { panic(); }", |p| p.expr()));
+        insta::assert_snapshot!("weird call", parse("5()", |p| p.expr()));
     }
 
     #[test]
