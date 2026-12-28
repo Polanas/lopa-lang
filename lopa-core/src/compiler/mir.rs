@@ -13,6 +13,7 @@ pub struct FunctionMirContents<'db> {
     stmts: Vec<StmtId<'db>>,
 }
 
+
 struct BodyMapCtx<'db, 'a> {
     db: &'db dyn salsa::Database,
     map: MirBodyMap<'db>,
@@ -364,6 +365,12 @@ mod test {
                 map: &'db super::MirBodyMap<'db>,
                 stmts: &'db [StmtId<'db>],
             ) -> Self {
+                let mut x;
+                if true {
+                    x = 1;
+                } else {
+                    x = 2;
+                }
                 Self {
                     db,
                     map,

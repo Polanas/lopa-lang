@@ -1,0 +1,21 @@
+---
+source: lopa-core/src/syntax/parser.rs
+expression: "parse(\"return return return return return return\", |p| p.expr())"
+---
+RETURN_EXPR: 0..41 
+  RETURN_KW: 0..6 "return"
+  WHITESPACE: 6..7 
+  RETURN_EXPR: 7..41 
+    RETURN_KW: 7..13 "return"
+    WHITESPACE: 13..14 
+    RETURN_EXPR: 14..41 
+      RETURN_KW: 14..20 "return"
+      WHITESPACE: 20..21 
+      RETURN_EXPR: 21..41 
+        RETURN_KW: 21..27 "return"
+        WHITESPACE: 27..28 
+        RETURN_EXPR: 28..41 
+          RETURN_KW: 28..34 "return"
+          WHITESPACE: 34..35 
+          RETURN_EXPR: 35..41 
+            RETURN_KW: 35..41 "return"

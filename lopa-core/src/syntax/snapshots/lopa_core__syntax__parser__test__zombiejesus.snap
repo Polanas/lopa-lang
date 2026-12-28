@@ -1,0 +1,78 @@
+---
+source: lopa-core/src/syntax/parser.rs
+expression: "parse(\"loop {\n                    while (return) {\n                        if (return) {\n                            return;\n                        } else {\n                            for _ in (return) {\n                                return;\n                            }\n                        }\n                    }\n                }\",\n|p| p.expr())"
+---
+LOOP_EXPR: 0..334 
+  LOOP_KW: 0..4 "loop"
+  WHITESPACE: 4..5 
+  BLOCK_EXPR: 5..334 
+    L_BRACE: 5..6 "{"
+    WHITESPACE: 6..27 
+    EXPR_STMT: 27..316 
+      WHILE_EXPR: 27..316 
+        WHILE_KW: 27..32 "while"
+        WHITESPACE: 32..33 
+        PAREN_EXPR: 33..41 
+          L_PAREN: 33..34 "("
+          RETURN_EXPR: 34..40 
+            RETURN_KW: 34..40 "return"
+          R_PAREN: 40..41 ")"
+        WHITESPACE: 41..42 
+        BLOCK_EXPR: 42..316 
+          L_BRACE: 42..43 "{"
+          WHITESPACE: 43..68 
+          EXPR_STMT: 68..294 
+            IF_EXPR: 68..294 
+              IF_KW: 68..70 "if"
+              WHITESPACE: 70..71 
+              PAREN_EXPR: 71..79 
+                L_PAREN: 71..72 "("
+                RETURN_EXPR: 72..78 
+                  RETURN_KW: 72..78 "return"
+                R_PAREN: 78..79 ")"
+              WHITESPACE: 79..80 
+              BLOCK_EXPR: 80..143 
+                L_BRACE: 80..81 "{"
+                WHITESPACE: 81..110 
+                EXPR_STMT: 110..117 
+                  RETURN_EXPR: 110..116 
+                    RETURN_KW: 110..116 "return"
+                  SEMI: 116..117 ";"
+                WHITESPACE: 117..142 
+                R_BRACE: 142..143 "}"
+              WHITESPACE: 143..144 
+              ELSE_KW: 144..148 "else"
+              WHITESPACE: 148..149 
+              BLOCK_EXPR: 149..294 
+                L_BRACE: 149..150 "{"
+                WHITESPACE: 150..179 
+                EXPR_STMT: 179..268 
+                  FOR_EXPR: 179..268 
+                    FOR_KW: 179..182 "for"
+                    WHITESPACE: 182..183 
+                    WILDCARD_PAT: 183..184 
+                      WILDCARD: 183..184 "_"
+                    WHITESPACE: 184..185 
+                    IN_KW: 185..187 "in"
+                    WHITESPACE: 187..188 
+                    PAREN_EXPR: 188..196 
+                      L_PAREN: 188..189 "("
+                      RETURN_EXPR: 189..195 
+                        RETURN_KW: 189..195 "return"
+                      R_PAREN: 195..196 ")"
+                    WHITESPACE: 196..197 
+                    BLOCK_EXPR: 197..268 
+                      L_BRACE: 197..198 "{"
+                      WHITESPACE: 198..231 
+                      EXPR_STMT: 231..238 
+                        RETURN_EXPR: 231..237 
+                          RETURN_KW: 231..237 "return"
+                        SEMI: 237..238 ";"
+                      WHITESPACE: 238..267 
+                      R_BRACE: 267..268 "}"
+                WHITESPACE: 268..293 
+                R_BRACE: 293..294 "}"
+          WHITESPACE: 294..315 
+          R_BRACE: 315..316 "}"
+    WHITESPACE: 316..333 
+    R_BRACE: 333..334 "}"

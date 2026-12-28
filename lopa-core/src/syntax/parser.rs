@@ -27,6 +27,9 @@ pub const EXPR_FIRST: TokenSet = TokenSet::new(&[
     T![|],
     T![self],
     T![!],
+    T![for],
+    T![while],
+    T![loop],
 ]);
 const TYPE_FIRST: TokenSet = TokenSet::new(&[
     IDENT,
@@ -1308,7 +1311,7 @@ impl<'a> Parser<'a> {
     fn for_expr(&mut self) {
         self.with(FOR_EXPR, |this| {
             this.expect(T![for]);
-            this.expr();
+            this.pattern();
             this.expect(T![in]);
             this.expr();
             this.block();
@@ -2003,5 +2006,52 @@ mod test {
     fn numbers() {
         insta::assert_snapshot!(parse("10.10", |p| p.expr()));
         insta::assert_snapshot!(parse("1_000_000", |p| p.expr()));
+    }
+
+    #[test]
+    fn weird_exprs() {
+        insta::assert_snapshot!(
+            "return",
+            parse("return return return return return return", |p| p.expr())
+        );
+        insta::assert_snapshot!(
+            "zombiejesus",
+            parse(
+                "loop {
+                    while (return) {
+                        if (return) {
+                            return;
+                        } else {
+                            for _ in (return) {
+                                return;
+                            }
+                        }
+                    }
+                }",
+                |p| p.expr()
+            )
+        );
+        insta::assert_snapshot!(
+            "return already",
+            parse(
+                "loop {
+                    return !!!!!!!!11111
+                }",
+                |p| p.expr()
+            )
+        );
+        insta::assert_snapshot!(
+            "semisemisemisemi",
+            parse(
+                "fn semi() {
+    ;;;;;;; ;;;;;;; ;;;    ;;; ;;
+    ;;      ;;      ;;;;  ;;;; ;;
+    ;;;;;;; ;;;;;   ;; ;;;; ;; ;;
+         ;; ;;      ;;  ;;  ;; ;;
+    ;;;;;;; ;;;;;;; ;;      ;; ;;
+        }",
+                |p| p.item()
+            )
+        );
     }
 }

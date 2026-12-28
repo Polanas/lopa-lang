@@ -635,10 +635,10 @@ structs! {
     },
     FOR_EXPR = ForExpr {
         for_token: T![for],
-        loop_expr[0]: Expr,
+        pat: Pattern,
         in_token: T![in],
-        iterable[1]: Expr,
-        block[2]: Expr,
+        iter: Expr,
+        block[1]: Expr,
     },
     IF_EXPR = IfExpr {
         if_token: T![if],
