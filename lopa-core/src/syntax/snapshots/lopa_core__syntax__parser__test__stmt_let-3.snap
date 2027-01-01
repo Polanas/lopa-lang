@@ -1,0 +1,21 @@
+---
+source: lopa-core/src/syntax/parser.rs
+expression: "parse(\"let $\\\"\\\" = 1;\", |p| p.stmt_let())"
+---
+LET_STMT: 0..12 
+  LET_KW: 0..3 "let"
+  WHITESPACE: 3..4 
+  BINARY_EXPR: 4..11 
+    INTERPOLATED_STRING_EXPR: 4..7 
+      INTERPOLATED_STRING: 4..6 "$""
+      INTERPOLATED_STRING_END: 6..7 """
+    WHITESPACE: 7..8 
+    EQ: 8..9 "="
+    WHITESPACE: 9..10 
+    LIT_EXPR: 10..11 
+      INT: 10..11 "1"
+  SEMI: 11..12 ";"
+
+errors:
+  expected pattern, at: $",
+  expected =, at: $"

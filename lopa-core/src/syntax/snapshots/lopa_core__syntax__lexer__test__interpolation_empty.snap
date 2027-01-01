@@ -1,0 +1,6 @@
+---
+source: lopa-core/src/syntax/lexer.rs
+expression: "tokens(r#\"$\"\"\"#)"
+---
+$": 0..2,
+": 2..3

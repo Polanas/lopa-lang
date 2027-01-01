@@ -1,0 +1,16 @@
+---
+source: lopa-core/src/hir/def_map.rs
+expression: "def_map(\"\n                struct S {}\n                mod a {\n                    use super::S;\n                }\n                mod b {\n                    use S;\n                }\n                \")"
+---
+root: 
+  types: 
+    builtin: builtin,
+    S: root::S,
+    a: root::a,
+    b: root::b,
+root::a: 
+  types: 
+    S: root::S,
+root::b: 
+  dianostic: 
+    unresolved import `S`

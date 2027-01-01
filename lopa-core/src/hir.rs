@@ -583,9 +583,9 @@ mod body_items {
     #[salsa::tracked(debug)]
     pub struct CompilerAttribItem<'db> {
         #[returns(copy)]
-        pub pat: Option<Pat<'db>>,
+        pub lhs: Option<Expr<'db>>,
         #[returns(copy)]
-        pub expr: Option<Expr<'db>>,
+        pub rhs: Option<Expr<'db>>,
     }
 
     impl<'db> CompilerAttribList<'db> {
@@ -634,6 +634,24 @@ mod body_items {
         While(WhileExpr<'db>),
         For(ForExpr<'db>),
         Tuple(TupleExpr<'db>),
+        InterpolatedString(InterpolatedStringExpr<'db>),
+    }
+
+    #[derive(PartialEq, Eq, Copy, Clone, Debug, salsa::SalsaValue, Hash)]
+    pub struct InterpolatedStringExpr<'db> {
+        pub parts: InterpolatedStringPartList<'db>,
+    }
+
+    #[derive(PartialEq, Eq, Clone, Copy, Debug, salsa::SalsaValue, Hash)]
+    pub enum InterpolatedStringPart<'db> {
+        String(Symbol),
+        Expr(Expr<'db>),
+    }
+
+    #[salsa::tracked]
+    #[derive(Debug)]
+    pub struct InterpolatedStringPartList<'db> {
+        pub parts: Vec<InterpolatedStringPart<'db>>,
     }
 
     #[derive(PartialEq, Eq, Clone, Copy, Debug, salsa::SalsaValue, Hash)]
@@ -643,7 +661,7 @@ mod body_items {
 
     #[derive(PartialEq, Eq, Clone, Copy, Debug, salsa::SalsaValue, Hash)]
     pub enum LitExprKind {
-        Float(ordered_float::OrderedFloat<f64>),
+        Float(Symbol),
         Int(i32),
         Bool(bool),
         String(Symbol),
@@ -653,9 +671,7 @@ mod body_items {
     impl<'db> LitExprKind {
         pub fn from_lit_kind(db: &'db dyn salsa::Database, lit_kind: LitKind<'db>) -> Self {
             match lit_kind {
-                LitKind::Float(float) => {
-                    Self::Float(ordered_float::OrderedFloat(float.parse().unwrap()))
-                }
+                LitKind::Float(float) => Self::Float(Symbol::new(db, float)),
                 LitKind::Int(int) => Self::Int(int.parse().unwrap()),
                 LitKind::String(string) => Self::String(Symbol::new(db, string)),
                 LitKind::Bool(bool) => Self::Bool(bool.parse().unwrap()),

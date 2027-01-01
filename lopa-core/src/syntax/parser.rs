@@ -1,6 +1,5 @@
+use itertools::{FoldWhile::Continue, Itertools as _};
 use std::{cell::Cell, iter::Peekable, ops::Range};
-
-use itertools::Itertools as _;
 
 use super::lexer;
 use crate::syntax::{
@@ -16,6 +15,7 @@ pub const EXPR_FIRST: TokenSet = TokenSet::new(&[
     INT,
     FLOAT,
     STRING,
+    INTERPOLATED_STRING,
     T![true],
     T![false],
     T![-],
@@ -805,8 +805,7 @@ impl<'a> Parser<'a> {
 
     fn pattern(&mut self) {
         match self.peek() {
-            token
-            @ (INT | FLOAT | STRING | TRUE_KW | FALSE_KW | SINGLE_STRING | BRACKET_STRING) => {
+            token @ (INT | FLOAT | STRING | TRUE_KW | FALSE_KW) => {
                 self.with(LIT_PAT, |this| {
                     this.ate(token);
                 });
@@ -1168,10 +1167,13 @@ impl<'a> Parser<'a> {
             T![loop] => self.loop_expr(),
             T![return] => self.return_expr(),
             T![if] => self.if_expr(),
-            INT | FLOAT | STRING | TRUE_KW | FALSE_KW | NIL_KW | SINGLE_STRING | BRACKET_STRING => {
+            INT | FLOAT | STRING | TRUE_KW | FALSE_KW | NIL_KW => {
                 self.with(LIT_EXPR, |this| {
                     this.ate(token);
                 });
+            }
+            INTERPOLATED_STRING => {
+                self.interpolated_string_expr();
             }
             T!["("] => {
                 let checkpoint = self.checkpoint();
@@ -1291,6 +1293,23 @@ impl<'a> Parser<'a> {
             _ => {}
         }
         Some(())
+    }
+
+    fn interpolated_string_expr(&mut self) {
+        self.with(INTERPOLATED_STRING_EXPR, |this| {
+            this.expect(INTERPOLATED_STRING);
+            while !this.at(INTERPOLATED_STRING_END) && !this.eof() {
+                if this.at(STRING) {
+                    this.expect(this.peek());
+                    continue;
+                }
+                if this.ate(INTERPOLATION_START) {
+                    this.expr();
+                    this.expect(INTERPOLATION_END);
+                }
+            }
+            this.expect(INTERPOLATED_STRING_END);
+        });
     }
 
     fn loop_expr(&mut self) {
@@ -1611,7 +1630,7 @@ impl<'a> Parser<'a> {
 
     fn compiler_attrib_item(&mut self) {
         self.with(COMPILER_ATTRIB_ITEM, |this| {
-            this.pattern();
+            this.expr();
             if this.ate(T![=]) {
                 this.expr();
             }
@@ -1634,6 +1653,8 @@ impl<'a> Parser<'a> {
 
 #[cfg(test)]
 mod test {
+    use itertools::Itertools;
+
     use crate::syntax::ast::NodeExt;
 
     use super::{Parser, PathKind, Syntax};
@@ -1675,14 +1696,15 @@ mod test {
     fn parse(source: &str, f: impl FnOnce(&mut Parser)) -> String {
         let (result, errs) = try_parse(source, f);
         if !errs.is_empty() {
-            let mut output = String::new();
-            for err in errs {
-                output.push_str(&format!("{:?}, token: {}", err.kind, &source[err.range]));
-                output.push('\n');
-            }
-            panic!("{result}\n{output}");
+            format!(
+                "{result}\nerrors:\n{}",
+                errs.into_iter()
+                    .map(|e| format!("  {}, at: {}", e.kind, &source[e.range]))
+                    .join(",\n")
+            )
+        } else {
+            result
         }
-        result
     }
 
     fn parse_with_err(source: &str, f: impl FnOnce(&mut Parser)) -> String {
@@ -1826,6 +1848,7 @@ mod test {
         insta::assert_snapshot!(parse("let x = 1;", |p| p.stmt_let()));
         insta::assert_snapshot!(parse("let (a,b,c,): (int, int, int,) = (1,2,3,);", |p| p
             .stmt_let()));
+        insta::assert_snapshot!(parse("let $\"\" = 1;", |p| p.stmt_let()));
     }
 
     #[test]
@@ -1854,7 +1877,6 @@ mod test {
         insta::assert_snapshot!(parse("_", |p| p.pattern()));
         insta::assert_snapshot!(parse("Color::Red", |p| p.pattern()));
         insta::assert_snapshot!(parse("10.1", |p| p.pattern()));
-        insta::assert_snapshot!(parse("'hello there!'", |p| p.pattern()));
         insta::assert_snapshot!(parse("true", |p| p.pattern()));
         insta::assert_snapshot!(parse("(a, (b, c))", |p| p.pattern()));
         insta::assert_snapshot!(parse("(mut a, b)", |p| p.pattern()));
@@ -1904,6 +1926,20 @@ mod test {
         insta::assert_snapshot!(parse("while true { idk(); }", |p| p.expr()));
         insta::assert_snapshot!(parse("loop { panic(); }", |p| p.expr()));
         insta::assert_snapshot!("weird call", parse("5()", |p| p.expr()));
+        insta::assert_snapshot!("error", parse("#", |p| p.expr()));
+        insta::assert_snapshot!(
+            "interpolated",
+            parse(r#"$" {{ {a} + {b} }}""#, |p| p.expr())
+        );
+        insta::assert_snapshot!(
+            "interpolated_nested",
+            parse(
+                r#"$"
+                this_is_crazy = { $"wow! {{ {damn} }}" }
+                ""#,
+                |p| p.expr()
+            )
+        );
     }
 
     #[test]
@@ -1998,7 +2034,17 @@ mod test {
             .compiler_attrib_list()));
         insta::assert_snapshot!(
             "struct_attribs",
-            parse("@builtin struct Test {}", |p| p.file())
+            parse("@builtin($\"{wtf}\") struct Test {}", |p| p.file())
+        );
+        insta::assert_snapshot!(
+            "mod attribs",
+            parse(
+                "@builtin mod Test {
+            @builtin
+            fn do_stuff();
+        }",
+                |p| p.file()
+            )
         );
     }
 

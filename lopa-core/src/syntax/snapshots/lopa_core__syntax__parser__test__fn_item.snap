@@ -43,9 +43,10 @@ FN_ITEM: 0..73
           IDENT: 32..37 "label"
         L_PAREN: 37..38 "("
         COMPILER_ATTRIB_ITEM: 38..46 
-          NAME_PAT: 38..46 
-            NAME: 38..46 
-              IDENT: 38..46 "indeed_c"
+          PATH_EXPR: 38..46 
+            PATH: 38..46 
+              PATH_SEGMENT: 38..46 
+                IDENT: 38..46 "indeed_c"
         R_PAREN: 46..47 ")"
     WHITESPACE: 47..48 
     PARAM: 48..55 

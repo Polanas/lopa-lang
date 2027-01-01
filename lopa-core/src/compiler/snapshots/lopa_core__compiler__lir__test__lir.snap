@@ -1,0 +1,8 @@
+---
+source: lopa-core/src/compiler/lir.rs
+expression: "lir_body(\"use builtin::op::num_add;\n            fn test() {\n                let x = {\n                    num_add(1, {\n                        let y = 1;\n                        num_add(y,2)\n                    })\n                };\n            }\")"
+---
+local _0 = 1
+local _1 = num_add(_0, 2
+local _2 = num_add(1, _1
+local _3 = _2

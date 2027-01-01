@@ -29,3 +29,16 @@ pub mod mir {
 pub fn builtin_file_src() -> &'static str {
     include_str!("../builtin.lopa")
 }
+
+#[cfg(test)]
+mod test {
+    #[ctor::ctor]
+    fn init_panic_hook() {
+        if std::env::var("RUST_BACKTRACE").as_deref() == Ok("0") {
+            return;
+        }
+
+        unsafe { std::env::set_var("CLICOLOR_FORCE", "1") }
+        better_panic::install();
+    }
+}

@@ -1,0 +1,15 @@
+---
+source: lopa-core/src/syntax/lexer.rs
+expression: "tokens(r#\"$\"{{{a} +  {b}}}\"\"#)"
+---
+$": 0..2,
+string: 2..4,
+{: 4..5,
+identifier: 5..6,
+}: 6..7,
+string: 7..11,
+{: 11..12,
+identifier: 12..13,
+}: 13..14,
+string: 14..16,
+": 16..17

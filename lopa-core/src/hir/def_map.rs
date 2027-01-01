@@ -1243,6 +1243,21 @@ mod test {
                 use a::*;
                 "
             )
-        )
+        );
+
+        insta::assert_snapshot!(
+            "nested_visibility",
+            def_map(
+                "
+                struct S {}
+                mod a {
+                    use super::S;
+                }
+                mod b {
+                    use S;
+                }
+                "
+            )
+        );
     }
 }

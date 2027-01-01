@@ -1,5 +1,5 @@
 use logos::Logos;
-use std::{fmt, ops::Range};
+use std::{fmt, ops::Range, string};
 
 macro_rules! def {
     (
@@ -10,6 +10,7 @@ macro_rules! def {
     ) => {
         #[allow(non_camel_case_types)]
         #[derive(Logos, Debug, PartialEq, Eq, Clone, Copy, PartialOrd, Ord, Hash)]
+        #[logos(extras = Extras)]
         #[repr(u16)]
         pub enum Syntax {
             $(
@@ -147,6 +148,23 @@ impl From<Syntax> for u16 {
     }
 }
 
+#[derive(Logos, Clone, Copy, PartialEq, Eq, Debug)]
+#[allow(non_camel_case_types, clippy::upper_case_acronyms)]
+#[logos(extras = Extras)]
+enum StringInterpolatinSyntax {
+    #[regex(r#"(?:[^{}"]|\{\{|\}\})+"#)]
+    STRING_TEXT,
+    #[token("{")]
+    INTERPOLATION_START,
+    #[token("\"")]
+    END,
+}
+
+#[derive(Clone, PartialEq, Default, Debug)]
+pub struct Extras {
+    interpolated_strings: Vec<Vec<(Syntax, Range<usize>)>>,
+}
+
 def! {
     #[regex(r"([ \t\n])+")]
     WHITESPACE @WHITESPACE_FIRST,
@@ -166,11 +184,11 @@ def! {
     #[regex(r#"""#, lex_string)]
     STRING = ["string"],
 
-    #[regex(r#"'"#, lex_single_string)]
-    SINGLE_STRING = ["string"],
-
-    #[regex(r#"\[\["#, lex_bracket_string)]
-    BRACKET_STRING = ["string"],
+    #[regex(r#"\$\""#, lex_interpolated_string)]
+    INTERPOLATED_STRING = ["$\""],
+    INTERPOLATION_START = ["{"],
+    INTERPOLATION_END = ["}"],
+    INTERPOLATED_STRING_END = ["\""],
 
     #[token("_")]
     WILDCARD = ["_"],
@@ -445,6 +463,7 @@ def! {
     TYPE_PARAM_BOUND,
     PATH_SEGMENT,
     VISIBILITY,
+    INTERPOLATED_STRING_PART,
 
     USE_ROOT_PATH @USE_FIRST,
     USE_SUPER_PATH,
@@ -472,6 +491,7 @@ def! {
     TUPLE_EXPR,
     PATH_EXPR,
     LIT_EXPR,
+    INTERPOLATED_STRING_EXPR,
     PAREN_EXPR,
     ASSIGN_EXPR,
     CALL_EXPR,
@@ -510,14 +530,26 @@ def! {
 
 #[derive(Clone)]
 pub(super) struct Lexer<'a> {
-    inner: logos::SpannedIter<'a, Syntax>,
+    lexer: logos::Lexer<'a, Syntax>,
+    interpolated: Vec<std::vec::IntoIter<(Syntax, Range<usize>)>>,
 }
 
 impl<'a> Lexer<'a> {
     pub(super) fn new(input: &'a str) -> Self {
+        let lexer = Syntax::lexer(input);
         Self {
-            inner: Syntax::lexer(input).spanned(),
+            lexer,
+            interpolated: Default::default(),
         }
+    }
+
+    fn next_interpolated(&mut self) -> Option<(Syntax, Range<usize>)> {
+        let last = self.interpolated.last_mut()?;
+        let item = last.next();
+        if item.is_none() {
+            self.interpolated.pop();
+        }
+        item
     }
 }
 
@@ -525,11 +557,38 @@ impl<'a> Iterator for Lexer<'a> {
     type Item = LexToken<'a>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        let (syntax, span) = self.inner.next()?;
+        if let Some((token, range)) = self.next_interpolated() {
+            return Some(LexToken {
+                token,
+                text: &self.lexer.source()[range.clone()],
+                range,
+            });
+        }
+
+        let token = self.lexer.next()?.unwrap_or(Syntax::ERROR);
+
+        if token == Syntax::INTERPOLATED_STRING {
+            let items = self
+                .lexer
+                .extras
+                .interpolated_strings
+                .pop()
+                .unwrap()
+                .into_iter();
+            self.interpolated.push(items);
+            let range = self.lexer.span();
+            let range = range.start..range.start + 2;
+            return Some(LexToken {
+                token,
+                text: &self.lexer.source()[range.clone()],
+                range,
+            });
+        }
+
         Some(LexToken {
-            token: syntax.unwrap_or(Syntax::ERROR),
-            text: self.inner.slice(),
-            range: span,
+            token,
+            text: self.lexer.slice(),
+            range: self.lexer.span(),
         })
     }
 }
@@ -622,6 +681,72 @@ fn lex_string(lex: &mut logos::Lexer<Syntax>) -> bool {
     false
 }
 
+fn lex_interpolated_string(lex: &mut logos::Lexer<Syntax>) -> bool {
+    let start = lex.span().start;
+    let mut tokens = vec![];
+    let mut string_lex = lex.clone().morph::<StringInterpolatinSyntax>();
+    loop {
+        let Some(Ok(interpolation_token)) = string_lex.next() else {
+            return false;
+        };
+        let range = string_lex.span();
+
+        match interpolation_token {
+            StringInterpolatinSyntax::STRING_TEXT => tokens.push((Syntax::STRING, range)),
+            StringInterpolatinSyntax::INTERPOLATION_START => {
+                tokens.push((Syntax::INTERPOLATION_START, range.clone()));
+
+                let mut syntax_lex = string_lex.morph::<Syntax>();
+                let mut depth = 1;
+                loop {
+                    let Some(Ok(token)) = syntax_lex.next() else {
+                        return false;
+                    };
+                    let range = syntax_lex.span();
+
+                    match token {
+                        Syntax::L_BRACE => {
+                            depth += 1;
+                            tokens.push((token, range));
+                        }
+                        Syntax::R_BRACE => {
+                            depth -= 1;
+                            if depth == 0 {
+                                tokens.push((Syntax::INTERPOLATION_END, range));
+                                break;
+                            }
+                            tokens.push((token, range));
+                        }
+                        Syntax::INTERPOLATED_STRING => {
+                            tokens.push((token, range.start..range.start + 2));
+                            syntax_lex
+                                .extras
+                                .interpolated_strings
+                                .pop()
+                                .unwrap()
+                                .iter()
+                                .for_each(|t| tokens.push(t.clone()));
+                        }
+                        _ => {
+                            tokens.push((token, range));
+                        }
+                    }
+                }
+                if depth != 0 {
+                    return false;
+                }
+                string_lex = syntax_lex.morph::<StringInterpolatinSyntax>();
+            }
+            StringInterpolatinSyntax::END => {
+                tokens.push((Syntax::INTERPOLATED_STRING_END, range.clone()));
+                lex.bump(string_lex.span().end - start - 2);
+                lex.extras.interpolated_strings.push(tokens);
+                return true;
+            }
+        }
+    }
+}
+
 fn lex_single_string(lex: &mut logos::Lexer<Syntax>) -> bool {
     let rem = lex.remainder();
     let mut len = 0;
@@ -655,50 +780,36 @@ fn lex_bracket_string(lex: &mut logos::Lexer<Syntax>) -> bool {
 
 #[cfg(test)]
 mod test {
-    use super::Syntax;
     use itertools::Itertools;
-    use logos::Logos as _;
+    use logos::Logos;
 
-    #[test]
-    fn simple_fn() {
-        let lex = Syntax::lexer("fn main() { let x = 5; }")
-            .map(|t| t.unwrap())
-            .filter(|t| *t != Syntax::WHITESPACE)
-            .collect_vec();
+    use crate::syntax::{
+        Syntax,
+        lexer::{Extras, Lexer},
+    };
 
-        assert_eq!(
-            lex.as_slice(),
-            &[
-                Syntax::FN_KW,
-                Syntax::IDENT,
-                Syntax::L_PAREN,
-                Syntax::R_PAREN,
-                Syntax::L_BRACE,
-                Syntax::LET_KW,
-                Syntax::IDENT,
-                Syntax::EQ,
-                Syntax::INT,
-                Syntax::SEMI,
-                Syntax::R_BRACE,
-            ]
-        );
+    fn tokens(source: &str) -> String {
+        let lexer = Lexer::new(source);
+        lexer
+            .map(|l| format!("{}: {}..{}", l.token, l.range.start, l.range.end))
+            .join(",\n")
     }
 
     #[test]
-    fn comment() {
-        let lex = Syntax::lexer("//hello there\nlet x = 1")
-            .map(|t| t.unwrap())
-            .filter(|t| *t != Syntax::WHITESPACE)
-            .collect_vec();
-        assert_eq!(
-            lex.as_slice(),
-            &[
-                Syntax::COMMENT,
-                Syntax::LET_KW,
-                Syntax::IDENT,
-                Syntax::EQ,
-                Syntax::INT
-            ]
+    fn lexer() {
+        insta::assert_snapshot!("func", tokens("fn main() { let x = 5; }"));
+        insta::assert_snapshot!("comment", tokens("//hello there\nlet x = 1"));
+        insta::assert_snapshot!("numbers", tokens("10 10.0"));
+        insta::assert_snapshot!("interpolation", tokens(r#"$"{{{a} +  {b}}}""#));
+        insta::assert_snapshot!("interpolation_empty", tokens(r#"$"""#));
+        insta::assert_snapshot!("interpolation_err", tokens(r#"$"{a}} + {b}""#));
+        insta::assert_snapshot!(
+            "interpolated_nested",
+            tokens(
+                r#"$"
+                this_is_crazy = { $"{hi}" }
+                ""#
+            )
         );
     }
 }

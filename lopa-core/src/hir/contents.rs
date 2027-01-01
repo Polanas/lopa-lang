@@ -4,7 +4,7 @@ use crate::{
     common,
     hir::*,
     input,
-    syntax::{self, AstNode, HasCompilerAttribs, NodeExt},
+    syntax::{self, AstNode as _, HasCompilerAttribs as _, NodeExt as _},
 };
 
 struct BodyCtx<'db> {
@@ -29,6 +29,7 @@ impl<'db> BodyCtx<'db> {
     fn fn_body(mut self, item: FunctionId<'db>) -> Option<FunctionBody<'db>> {
         self.map_source = Some(BodyMapSource::Function(item));
         let parse = self.file.parse(self.db);
+
         let ast_item = parse.cast::<syntax::FnItem>(
             self.db,
             self.file
@@ -300,9 +301,9 @@ impl<'db> BodyCtx<'db> {
         &mut self,
         attrib: syntax::CompilerAttribItem,
     ) -> CompilerAttribItem<'db> {
-        let pat = attrib.pat().and_then(|pat| self.pat(pat));
-        let expr = attrib.expr().and_then(|expr| self.expr(expr));
-        CompilerAttribItem::new(self.db, pat, expr)
+        let lhs = attrib.lhs().and_then(|expr| self.expr(expr));
+        let rhs = attrib.rhs().and_then(|expr| self.expr(expr));
+        CompilerAttribItem::new(self.db, lhs, rhs)
     }
 
     fn visibility(&self, visibility: Option<syntax::Visibility>) -> Visibility {
@@ -614,6 +615,38 @@ impl<'db> BodyCtx<'db> {
                     }),
                     expr,
                 )
+            }
+            syntax::Expr::InterpolatedStringExpr(interpolated_expr) => {
+                let interpolated_string = self.interpolated_string(interpolated_expr);
+                self.alloc_expr(ExprKind::InterpolatedString(interpolated_string), expr)
+            }
+        })
+    }
+
+    fn interpolated_string(
+        &mut self,
+        expr: syntax::InterpolatedStringExpr,
+    ) -> InterpolatedStringExpr<'db> {
+        InterpolatedStringExpr {
+            parts: InterpolatedStringPartList::new(
+                self.db,
+                expr.parts()
+                    .filter_map(|p| self.interpolated_string_part(p))
+                    .collect_vec(),
+            ),
+        }
+    }
+
+    fn interpolated_string_part(
+        &mut self,
+        part: syntax::InterpolatedStringPart,
+    ) -> Option<InterpolatedStringPart<'db>> {
+        Some(match part {
+            syntax::InterpolatedStringPart::String(string) => {
+                InterpolatedStringPart::String(Symbol::new(self.db, string.text(self.source)))
+            }
+            syntax::InterpolatedStringPart::Expr(expr) => {
+                InterpolatedStringPart::Expr(self.expr(expr)?)
             }
         })
     }
@@ -928,6 +961,10 @@ pub struct FunctionContents<'db> {
     pub params_by_name: HashMap<Symbol, FnParamTy<'db>>,
 }
 
+// pub struct BuiltinContents<'db> {
+//
+// }
+
 #[derive(Debug, Clone, PartialEq, Eq, salsa::SalsaValue)]
 pub struct StructContents<'db> {
     pub map: BodyMap<'db>,
@@ -1106,6 +1143,14 @@ impl<'db> FunctionId<'db> {
     pub fn expected_args_amount(self, db: &'db dyn salsa::Database) -> std::range::Range<usize> {
         self.contents(db).expected_args_amount
     }
+
+    pub fn builtin_attrib(&self, db: &'db dyn salsa::Database) -> Option<CompilerAttrib<'db>> {
+        self.contents(db).attribs.find(db, "builtin")
+    }
+
+    pub fn builtin_contents(&self, db: &'db dyn salsa::Database) -> Option<&BuiltinContents> {
+        self.0.fn_builtin_contents(db).as_ref()
+    }
 }
 
 impl<'db> FieldId<'db> {
@@ -1137,6 +1182,11 @@ impl<'db> Member<'db> {
 impl<'db> StructId<'db> {
     pub fn contents(&self, db: &'db dyn salsa::Database) -> &'db StructContents<'db> {
         self.0.struct_contents(db)
+    }
+
+    pub fn is_builtin(&self, db: &'db dyn salsa::Database) -> bool {
+        let contents = self.contents(db);
+        contents.attribs.find(db, "builtin").is_some()
     }
 }
 
@@ -1273,5 +1323,111 @@ impl<'db> ErasedItem<'db> {
             ItemContainer::Impl(_) => unreachable!(),
         }
         .unwrap()
+    }
+
+    #[salsa::tracked(returns(ref))]
+    fn fn_builtin_contents(self, db: &'db dyn salsa::Database) -> Option<BuiltinContents> {
+        let substitution = FunctionId(self)
+            .builtin_attrib(db)?
+            .items(db)
+            .iter()
+            .next()
+            .and_then(|i| i.lhs(db))
+            .and_then(|e| {
+                if let ExprKind::InterpolatedString(string) = e.kind(db) {
+                    Some(string)
+                } else {
+                    None
+                }
+            })?;
+
+        Some(BuiltinContents {
+            binding: BuiltinBinding::new(db, substitution),
+        })
+    }
+}
+
+pub use builtin::*;
+
+mod builtin {
+    use super::*;
+
+    #[derive(salsa::SalsaValue, PartialEq, Clone, Debug)]
+    pub struct BuiltinBinding {
+        strings: Vec<Symbol>,
+    }
+
+    impl BuiltinBinding {
+        pub(super) fn new<'db>(
+            db: &'db dyn salsa::Database,
+            string: InterpolatedStringExpr<'db>,
+        ) -> Self {
+            Self {
+                strings: string
+                    .parts
+                    .parts(db)
+                    .iter()
+                    .filter_map(|p| match p {
+                        InterpolatedStringPart::String(symbol) => Some(*symbol),
+                        InterpolatedStringPart::Expr(_) => None,
+                    })
+                    .collect_vec(),
+            }
+        }
+
+        pub fn replace(&self, db: &dyn salsa::Database, substitutions: &[&str]) -> String {
+            self.strings
+                .iter()
+                .map(|s| s.value(db))
+                .interleave(substitutions.iter().copied())
+                .join("")
+        }
+    }
+
+    #[derive(salsa::SalsaValue, PartialEq, Clone, Debug)]
+    pub struct BuiltinContents {
+        pub binding: BuiltinBinding,
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use crate::{hir::Item, test_helper};
+
+    fn func_substituition(source: &str, subs: &[&str]) -> String {
+        let mut test_db = test_helper::test_db();
+        let file = test_db.file(source);
+        let func = file
+            .item_tree(&test_db.db)
+            .items()
+            .items(&test_db.db)
+            .iter()
+            .find_map(|i| {
+                if let Item::Function(func) = i {
+                    Some(*func)
+                } else {
+                    None
+                }
+            })
+            .unwrap();
+
+        func.builtin_contents(&test_db.db)
+            .unwrap()
+            .binding
+            .replace(&test_db.db, subs)
+    }
+
+    #[test]
+    fn builtin_contents() {
+        insta::assert_snapshot!(
+            func_substituition(
+                r#"
+            @builtin($"{} + {}")
+            fn add();
+            "#,
+                &["a", "b"]
+            ),
+            "a + b"
+        )
     }
 }

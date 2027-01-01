@@ -9,10 +9,8 @@ pub type StmtId<'db> = Idx<Stmt<'db>>;
 
 #[derive(PartialEq, Eq, Clone, Debug, salsa::SalsaValue)]
 pub struct FunctionMirContents<'db> {
-    map: MirBodyMap<'db>,
-    stmts: Vec<StmtId<'db>>,
+    pub map: MirBodyMap<'db>,
 }
-
 
 struct BodyMapCtx<'db, 'a> {
     db: &'db dyn salsa::Database,
@@ -20,7 +18,6 @@ struct BodyMapCtx<'db, 'a> {
     type_map: &'a compiler::TypeMap<'db>,
     scopes: &'db compiler::ScopeMap<'db>,
     locals_by_pats: HashMap<hir::Pat<'db>, LocalId<'db>>,
-    stmts: Vec<StmtId<'db>>,
 }
 
 impl<'db, 'ty> BodyMapCtx<'db, 'ty> {
@@ -33,7 +30,6 @@ impl<'db, 'ty> BodyMapCtx<'db, 'ty> {
             db,
             type_map,
             map: Default::default(),
-            stmts: Default::default(),
             locals_by_pats: Default::default(),
             scopes,
         }
@@ -74,10 +70,7 @@ impl<'db, 'ty> BodyMapCtx<'db, 'ty> {
             self.lower_block(block);
         }
 
-        FunctionMirContents {
-            stmts: self.stmts,
-            map: self.map,
-        }
+        FunctionMirContents { map: self.map }
     }
 
     fn lower_expr(&mut self, expr: hir::Expr<'db>) -> Operand<'db> {
@@ -132,7 +125,10 @@ impl<'db, 'ty> BodyMapCtx<'db, 'ty> {
                     .unwrap_or_else(|| Operand::Const(Const::Nil))
             })
             .collect_vec();
-        self.alloc_temp(call.callable.ty(self.db), Rvalue::Call { callee, args })
+        self.alloc_temp(
+            call.callable.ty(self.db),
+            Rvalue::Call(Call { callee, args }),
+        )
     }
 
     fn lower_block(&mut self, expr: hir::BlockExpr<'db>) -> Option<Operand<'db>> {
@@ -198,7 +194,6 @@ impl<'db, 'ty> BodyMapCtx<'db, 'ty> {
 
     fn push_stmt(&mut self, stmt: Stmt<'db>) -> StmtId<'db> {
         let id = self.map.alloc_stmt(stmt);
-        self.stmts.push(id);
         id
     }
 }
@@ -234,12 +229,15 @@ pub enum Stmt<'db> {
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, salsa::SalsaValue)]
+pub struct Call<'db> {
+    pub callee: Operand<'db>,
+    pub args: Vec<Operand<'db>>,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug, salsa::SalsaValue)]
 pub enum Rvalue<'db> {
     Use(Operand<'db>),
-    Call {
-        callee: Operand<'db>,
-        args: Vec<Operand<'db>>,
-    },
+    Call(Call<'db>),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, salsa::SalsaValue)]
@@ -309,7 +307,7 @@ pub enum Const {
     Unit,
     Int(i32),
     Bool(bool),
-    Float(ordered_float::OrderedFloat<f64>),
+    Float(hir::Symbol),
     String(hir::Symbol),
 }
 
@@ -342,52 +340,35 @@ mod test {
 
     use crate::{
         hir,
-        mir::{Const, LocalId, Operand, Place, PlaceRoot, Rvalue, Stmt, StmtId},
+        mir::{Call, Const, LocalId, Operand, Place, PlaceRoot, Rvalue, Stmt, StmtId},
         test_helper::test_db,
     };
 
-    pub fn stringify_mir_body<'db>(
+    fn stringify_mir_body<'db>(
         db: &'db dyn salsa::Database,
         map: &'db super::MirBodyMap<'db>,
-        stmts: &'db [StmtId<'db>],
     ) -> String {
         struct PrintCtx<'db> {
             db: &'db dyn salsa::Database,
             map: &'db super::MirBodyMap<'db>,
-            stmts: &'db [StmtId<'db>],
             output: String,
             depth: u32,
         }
 
         impl<'db> PrintCtx<'db> {
-            fn new(
-                db: &'db dyn salsa::Database,
-                map: &'db super::MirBodyMap<'db>,
-                stmts: &'db [StmtId<'db>],
-            ) -> Self {
-                let mut x;
-                if true {
-                    x = 1;
-                } else {
-                    x = 2;
-                }
+            fn new(db: &'db dyn salsa::Database, map: &'db super::MirBodyMap<'db>) -> Self {
                 Self {
                     db,
                     map,
-                    stmts,
                     output: Default::default(),
                     depth: Default::default(),
                 }
             }
 
             fn print_map(mut self) -> String {
-                self.print_line("{");
-                self.add_depth(|this| {
-                    for &stmt in self.stmts.iter() {
-                        this.print_stmt(stmt);
-                    }
-                });
-                self.print_line("}");
+                for stmt in self.map.stmts.iter().map(|(id, _)| id) {
+                    self.print_stmt(stmt);
+                }
                 self.output
             }
 
@@ -416,7 +397,7 @@ mod test {
             fn r_value(&self, r_value: &Rvalue<'db>) -> String {
                 match r_value {
                     Rvalue::Use(operand) => self.operand(*operand),
-                    Rvalue::Call { callee, args } => format!(
+                    Rvalue::Call(Call { callee, args }) => format!(
                         "{}({})",
                         self.operand(*callee),
                         args.iter().map(|&a| self.operand(a)).join(", ")
@@ -431,7 +412,7 @@ mod test {
                         Const::Unit => "()".to_string(),
                         Const::Int(int) => int.to_string(),
                         Const::Bool(bool) => bool.to_string(),
-                        Const::Float(float) => float.to_string(),
+                        Const::Float(float) => float.value(self.db).to_string(),
                         Const::String(symbol) => symbol.value(self.db).to_string(),
                     },
                     Operand::Place(place) => self.place(place),
@@ -471,7 +452,7 @@ mod test {
             }
         }
 
-        PrintCtx::new(db, map, stmts).print_map()
+        PrintCtx::new(db, map).print_map()
     }
 
     fn mir_body(source: &str) -> String {
@@ -504,7 +485,7 @@ mod test {
                         .join(",\n")
                 );
             }
-            stringify_mir_body(&test_db.db, &mir_body.map, &mir_body.stmts)
+            stringify_mir_body(&test_db.db, &mir_body.map)
         })
     }
 

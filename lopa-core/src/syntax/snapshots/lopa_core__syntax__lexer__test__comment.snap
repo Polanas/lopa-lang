@@ -1,0 +1,13 @@
+---
+source: lopa-core/src/syntax/lexer.rs
+expression: "tokens(\"//hello there\\nlet x = 1\")"
+---
+COMMENT: 0..13,
+WHITESPACE: 13..14,
+let: 14..17,
+WHITESPACE: 17..18,
+identifier: 18..19,
+WHITESPACE: 19..20,
+=: 20..21,
+WHITESPACE: 21..22,
+int: 22..23

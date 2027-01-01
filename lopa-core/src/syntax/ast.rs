@@ -67,12 +67,23 @@ pub trait AstNode<'a> {
 
 pub trait HasCompilerAttribs<'a>: AstNode<'a> {
     fn attribs(&self) -> Option<CompilerAttribList<'a>> {
-        self.syntax()
+        let attribs = self
+            .syntax()
             .parent()?
             .children()
             .rev()
             .skip_while(|n| n.id() != self.id())
-            .find_map(CompilerAttribList::cast)
+            .skip(1);
+        for attribs in attribs {
+            match attribs.kind() {
+                Syntax::COMPILER_ATTRIB_LIST => return CompilerAttribList::cast(attribs),
+                Syntax::WHITESPACE | Syntax::VISIBILITY => {
+                    continue;
+                }
+                _ => return None,
+            }
+        }
+        None
     }
 }
 
@@ -439,6 +450,14 @@ structs! {
         right_paren_token: T![")"],
 
     },
+    INTERPOLATED_STRING_EXPR = InterpolatedStringExpr {
+        parts: [InterpolatedStringPart],
+    },
+    STRING = String {
+        pub fn text(&self, source: &'a str) -> &'a str {
+            &source[self.0.range()]
+        }
+    },
     TUPLE_PAT = TuplePattern {
         patterns: [Pattern],
     },
@@ -729,9 +748,9 @@ structs! {
         right_paren_token: T![")"],
     },
     COMPILER_ATTRIB_ITEM = CompilerAttribItem {
-        pat: Pattern,
+        lhs[0]: Expr,
         eq_token: T![=],
-        expr: Expr,
+        rhs[1]: Expr,
     },
     NAME = Name {
         ident: T![ident],
@@ -741,6 +760,7 @@ structs! {
         }
     },
 }
+
 enums! {
     Item {
         FnItem,
@@ -777,6 +797,7 @@ enums! {
         LitExpr,
         IfExpr,
         TupleExpr,
+        InterpolatedStringExpr,
     },
     UseTree {
         UseRootPath,
@@ -817,6 +838,10 @@ enums! {
         UnitType,
         FnType,
         SelfType,
+    },
+    InterpolatedStringPart {
+        String,
+        Expr: enum,
     },
 }
 

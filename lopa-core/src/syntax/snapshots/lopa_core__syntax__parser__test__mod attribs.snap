@@ -1,0 +1,36 @@
+---
+source: lopa-core/src/syntax/parser.rs
+expression: "parse(\"@builtin mod Test {\n            @builtin\n            fn do_stuff();\n        }\",\n|p| p.file())"
+---
+FILE: 0..77 
+  COMPILER_ATTRIB_LIST: 0..8 
+    COMPILER_ATTRIB: 0..8 
+      AT: 0..1 "@"
+      NAME: 1..8 
+        IDENT: 1..8 "builtin"
+  WHITESPACE: 8..9 
+  MOD_ITEM: 9..77 
+    MOD_KW: 9..12 "mod"
+    WHITESPACE: 12..13 
+    NAME: 13..17 
+      IDENT: 13..17 "Test"
+    WHITESPACE: 17..18 
+    L_BRACE: 18..19 "{"
+    WHITESPACE: 19..32 
+    COMPILER_ATTRIB_LIST: 32..40 
+      COMPILER_ATTRIB: 32..40 
+        AT: 32..33 "@"
+        NAME: 33..40 
+          IDENT: 33..40 "builtin"
+    WHITESPACE: 40..53 
+    FN_ITEM: 53..67 
+      FN_KW: 53..55 "fn"
+      WHITESPACE: 55..56 
+      NAME: 56..64 
+        IDENT: 56..64 "do_stuff"
+      PARAM_LIST: 64..66 
+        L_PAREN: 64..65 "("
+        R_PAREN: 65..66 ")"
+      SEMI: 66..67 ";"
+    WHITESPACE: 67..76 
+    R_BRACE: 76..77 "}"

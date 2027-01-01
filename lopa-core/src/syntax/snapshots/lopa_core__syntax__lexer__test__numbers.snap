@@ -1,0 +1,7 @@
+---
+source: lopa-core/src/syntax/lexer.rs
+expression: "tokens(\"10 10.0\")"
+---
+int: 0..2,
+WHITESPACE: 2..3,
+float: 3..7

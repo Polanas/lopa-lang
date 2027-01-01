@@ -1,0 +1,22 @@
+---
+source: lopa-core/src/syntax/parser.rs
+expression: "parse(r#\"$\" {{ {a} + {b} }}\"\"#, |p| p.expr())"
+---
+INTERPOLATED_STRING_EXPR: 0..19 
+  INTERPOLATED_STRING: 0..2 "$""
+  STRING: 2..6 " {{ "
+  INTERPOLATION_START: 6..7 "{"
+  PATH_EXPR: 7..8 
+    PATH: 7..8 
+      PATH_SEGMENT: 7..8 
+        IDENT: 7..8 "a"
+  INTERPOLATION_END: 8..9 "}"
+  STRING: 9..12 " + "
+  INTERPOLATION_START: 12..13 "{"
+  PATH_EXPR: 13..14 
+    PATH: 13..14 
+      PATH_SEGMENT: 13..14 
+        IDENT: 13..14 "b"
+  INTERPOLATION_END: 14..15 "}"
+  STRING: 15..18 " }}"
+  INTERPOLATED_STRING_END: 18..19 """

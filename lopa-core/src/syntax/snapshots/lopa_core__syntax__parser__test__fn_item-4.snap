@@ -16,9 +16,10 @@ FN_ITEM: 0..37
           IDENT: 13..18 "label"
         L_PAREN: 18..19 "("
         COMPILER_ATTRIB_ITEM: 19..24 
-          NAME_PAT: 19..24 
-            NAME: 19..24 
-              IDENT: 19..24 "not_a"
+          PATH_EXPR: 19..24 
+            PATH: 19..24 
+              PATH_SEGMENT: 19..24 
+                IDENT: 19..24 "not_a"
         R_PAREN: 24..25 ")"
     WHITESPACE: 25..26 
     PARAM: 26..32 

@@ -1,6 +1,6 @@
 ---
 source: lopa-core/src/syntax/parser.rs
-expression: "parse(\"'hello there!'\", |p| p.pattern())"
+expression: "parse(\"true\", |p| p.pattern())"
 ---
-LIT_PAT: 0..14 
-  SINGLE_STRING: 0..14 "'hello there!'"
+LIT_PAT: 0..4 
+  TRUE_KW: 0..4 "true"

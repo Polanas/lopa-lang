@@ -2,9 +2,7 @@
 source: lopa-core/src/compiler/mir.rs
 expression: "mir_body(\"\n                use builtin::op::num_add;\n                fn test() {\n                    let x = {\n                        num_add(1, {\n                            let y = 1;\n                            num_add(y,2)\n                        })\n                    };\n                }\n                \")"
 ---
-{
-  let y: Number = 1;
-  let _1: Number = builtin::op::num_add(y, 2);
-  let _2: Number = builtin::op::num_add(1, _1);
-  let x: Number = _2;
-}
+let y: Number = 1;
+let _1: Number = builtin::op::num_add(y, 2);
+let _2: Number = builtin::op::num_add(1, _1);
+let x: Number = _2;

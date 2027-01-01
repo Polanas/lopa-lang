@@ -142,6 +142,13 @@ impl<'db> ScopesCtx<'db> {
                     self.traverse_expr(*expr);
                 }
             }
+            hir::ExprKind::InterpolatedString(expr) => {
+                for expr in expr.parts.parts(self.db).iter() {
+                    if let hir::InterpolatedStringPart::Expr(expr) = expr {
+                        self.traverse_expr(*expr);
+                    }
+                }
+            }
         }
     }
 
@@ -324,11 +331,6 @@ mod test {
     use crate::{hir::Item, test_helper::test_db};
 
     use super::*;
-
-    #[ctor::ctor]
-    fn init_panic_hook() {
-        better_panic::install();
-    }
 
     fn stringify_scopes<'db>(db: &'db dyn salsa::Database, scopes: &'db ScopeMap<'db>) -> String {
         struct PrintCtx<'db> {

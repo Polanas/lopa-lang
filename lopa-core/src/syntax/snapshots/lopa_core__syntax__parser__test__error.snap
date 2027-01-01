@@ -1,0 +1,8 @@
+---
+source: lopa-core/src/syntax/parser.rs
+expression: "parse(\"#\", |p| p.expr())"
+---
+ERROR: 0..1 "#"
+
+errors:
+  expected expression, at: #

@@ -409,8 +409,7 @@ impl<'db> hir::Module<'db> {
             let hir::Item::Struct(struct_item) = item else {
                 continue;
             };
-            let contents = struct_item.contents(db);
-            if contents.attribs.find(db, "builtin").is_none() {
+            if !struct_item.is_builtin(db) {
                 continue;
             }
             let Some(name) = struct_item.name(db) else {

@@ -1,0 +1,26 @@
+---
+source: lopa-core/src/syntax/parser.rs
+expression: "parse(r#\"$\"\n                this_is_crazy = { $\"wow! {{ {damn} }}\" }\n                \"\"#,\n|p| p.expr())"
+---
+INTERPOLATED_STRING_EXPR: 0..77 
+  INTERPOLATED_STRING: 0..2 "$""
+  STRING: 2..35 "
+                this_is_crazy = "
+  INTERPOLATION_START: 35..36 "{"
+  WHITESPACE: 36..37 
+  INTERPOLATED_STRING_EXPR: 37..57 
+    INTERPOLATED_STRING: 37..39 "$""
+    STRING: 39..47 "wow! {{ "
+    INTERPOLATION_START: 47..48 "{"
+    PATH_EXPR: 48..52 
+      PATH: 48..52 
+        PATH_SEGMENT: 48..52 
+          IDENT: 48..52 "damn"
+    INTERPOLATION_END: 52..53 "}"
+    STRING: 53..56 " }}"
+    INTERPOLATED_STRING_END: 56..57 """
+  WHITESPACE: 57..58 
+  INTERPOLATION_END: 58..59 "}"
+  STRING: 59..76 "
+                "
+  INTERPOLATED_STRING_END: 76..77 """

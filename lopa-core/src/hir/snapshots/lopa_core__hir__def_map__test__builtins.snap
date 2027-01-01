@@ -5,10 +5,10 @@ expression: "def_map(\"\n                use builtin::{Number, String, Bool, Tab
 root: 
   types: 
     builtin: builtin,
-    Number: Number,
-    String: String,
-    Bool: Bool,
-    Table: Table,
-    Any: Any,
-    Never: Never,
-    Function: Function,
+    Number: pub builtin::Number,
+    String: pub builtin::String,
+    Bool: pub builtin::Bool,
+    Table: pub builtin::Table,
+    Any: pub builtin::Any,
+    Never: pub builtin::Never,
+    Function: pub builtin::Function,

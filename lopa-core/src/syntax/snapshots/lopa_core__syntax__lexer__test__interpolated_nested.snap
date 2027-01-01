@@ -1,0 +1,17 @@
+---
+source: lopa-core/src/syntax/lexer.rs
+expression: "tokens(r#\"$\"\n                this_is_crazy = { $\"{hi}\" }\n                \"\"#)"
+---
+$": 0..2,
+string: 2..35,
+{: 35..36,
+WHITESPACE: 36..37,
+$": 37..39,
+{: 39..40,
+identifier: 40..42,
+}: 42..43,
+": 43..44,
+WHITESPACE: 44..45,
+}: 45..46,
+string: 46..63,
+": 63..64

@@ -1,23 +1,17 @@
 ---
 source: lopa-core/src/syntax/parser.rs
-expression: "parse(\"(a, (b, c))\", |p| p.pattern())"
+expression: "parse(\"(mut a, b)\", |p| p.pattern())"
 ---
-TUPLE_PAT: 0..11 
+TUPLE_PAT: 0..10 
   L_PAREN: 0..1 "("
-  NAME_PAT: 1..2 
-    NAME: 1..2 
-      IDENT: 1..2 "a"
-  COMMA: 2..3 ","
-  WHITESPACE: 3..4 
-  TUPLE_PAT: 4..10 
-    L_PAREN: 4..5 "("
-    NAME_PAT: 5..6 
-      NAME: 5..6 
-        IDENT: 5..6 "b"
-    COMMA: 6..7 ","
-    WHITESPACE: 7..8 
-    NAME_PAT: 8..9 
-      NAME: 8..9 
-        IDENT: 8..9 "c"
-    R_PAREN: 9..10 ")"
-  R_PAREN: 10..11 ")"
+  NAME_PAT: 1..6 
+    MUT_KW: 1..4 "mut"
+    WHITESPACE: 4..5 
+    NAME: 5..6 
+      IDENT: 5..6 "a"
+  COMMA: 6..7 ","
+  WHITESPACE: 7..8 
+  NAME_PAT: 8..9 
+    NAME: 8..9 
+      IDENT: 8..9 "b"
+  R_PAREN: 9..10 ")"
